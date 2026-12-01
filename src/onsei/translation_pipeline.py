@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 import time
 
+from onsei.catalog import S2TT_MODEL
 from onsei.models import DEFAULT_NAMES, REGISTRY, TRANSLATION_MODELS
 from onsei.inference import Llama
 from onsei.translation import translate
@@ -30,6 +31,10 @@ def process_translation(
         raise ValueError("Unsupported translation model")
     snapshot = expand_snapshot(snapshot) if snapshot else store.input_snapshot(track_id)
     settings = dict(snapshot["settings"])
+    if snapshot["cues"] and snapshot["cues"][0]["provenance"].get("model") == "s2tt-audio":
+        if model != S2TT_MODEL:
+            raise ValueError("語音直譯分段需要 S2TT 模型；文字翻譯請選日文逐字稿")
+        settings["audio_only"] = True
     if translation_context is not None:
         settings.update(translation_context)
     if translation_settings:
@@ -39,6 +44,10 @@ def process_translation(
         settings["translation_options"] = translation_options
     settings["translation_options"] = resolve_options(settings, model)
     settings.update(pin_translation_settings(settings))
+    if settings.get("audio_only"):
+        from onsei.s2tt_bundle import require_audio_only
+
+        require_audio_only()
     snapshot = {**snapshot, "settings": settings}
     snapshot["source_key"] = source_key(snapshot)
     outputs = dict(outputs or {})
@@ -118,7 +127,12 @@ def process_translation(
         )
         progress({"stage": "translation", "outputs": outputs, "message": "翻譯結果已建立", "fraction": 0})
         session = TranslationSession(store, snapshot, identity)
-        translate(session, track_id, model, selected, progress, engine=EngineHandle(model))
+        if model == S2TT_MODEL:
+            from onsei.s2tt_job import translate_track
+
+            translate_track(session, track_id, selected, progress)
+        else:
+            translate(session, track_id, model, selected, progress, engine=EngineHandle(model))
         if store.run_metadata(identity).get("status") == "stale":
             raise ValueError("來源已更新，過期結果保留，請另建翻譯")
         cues = session.cues(track_id)

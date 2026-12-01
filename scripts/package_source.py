@@ -24,6 +24,7 @@ ROOT_FILES = (
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     ".gitignore",
+    "src/onsei/s2tt_tokenizer.json",
     "pyproject.toml",
     "uv.lock",
     "ownsei.sh",
@@ -34,7 +35,7 @@ ROOT_FILES = (
 )
 FRONTEND_FILES = ("index.html", "package.json", "package-lock.json", "tsconfig.json", "vite.config.ts")
 DIRECTORIES = {
-    "src/onsei": {".py"},
+    "src/onsei": {".py", ".cpp"},
     "tests": {".py"},
     "frontend/src": {".ts", ".tsx", ".css", ".json"},
     "frontend/tests": {".mjs"},

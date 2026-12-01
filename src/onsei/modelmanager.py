@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from contextlib import closing
 from filelock import FileLock, Timeout
 from onsei import models
@@ -17,6 +18,7 @@ from onsei.user_paths import config_dir, download_cache, library_setting, locks_
 from onsei.environment import llama_binary
 from onsei.processes import alive, process_identity, process_owned, spawn_options, signal_group
 from onsei.project_paths import project_location
+from onsei.catalog import NAILONG_Q5, S2TT_MODEL, SHARED_Q5_FILES
 from onsei.storage import ConflictError, Store
 from onsei.util import ROOT, STATE, atomic_json, gpu_lock_path
 
@@ -82,6 +84,10 @@ def installed(name):
 
 def runtime_ready(name):
     kind = models.REGISTRY[name][2]
+    if kind == "s2tt":
+        from onsei.s2tt_bundle import runtime_ready as speech_ready
+
+        return speech_ready()
     if kind == "speech":
         from onsei.backend import binary
 
@@ -92,6 +98,24 @@ def runtime_ready(name):
     if kind == "vad":
         return models.vad_runtime_ready()
     return llama_binary() is not None
+
+
+def shared_model_bytes(name=None):
+    """The library total counts one physical file for the two model entries."""
+    shared = 0
+    from onsei.s2tt_shared import HAAS_FILE
+    pairs = [(NAILONG_Q5, f) for f in SHARED_Q5_FILES] + [(models.DEFAULT_ASR, HAAS_FILE)]
+    for peer, filename in pairs:
+        if name not in (None, peer, S2TT_MODEL):
+            continue
+        text = models.model_dir(peer) / filename
+        speech = models.model_dir(S2TT_MODEL) / filename
+        try:
+            if text.samefile(speech):
+                shared += text.stat().st_size
+        except FileNotFoundError:
+            continue
+    return shared
 
 
 def catalog():
@@ -105,8 +129,22 @@ def catalog():
         runtime_ok = runtime_ready(name)
         job = read_job(name)
         location = models.model_dir(name)
+        extra = {}
+        if kind == "s2tt":
+            from onsei.s2tt_bundle import QFORMER_HASHES, audio_only_available
+
+            extra["audio_only_available"] = audio_only_available()
+            try:
+                receipt = json.loads((location / "onsei-model.json").read_text())["sha256"] if have else {}
+            except (FileNotFoundError, ValueError, KeyError):
+                receipt = {}
+            extra["qformers"] = (["hant-a"] if "model.safetensors" in receipt else []) + [
+                key for key, digest in QFORMER_HASHES.items()
+                if receipt.get(f"qformer-{key}.safetensors") == digest
+            ]
         result.append(
             {
+                **extra,
                 "id": name,
                 "name": label,
                 "role": role,
@@ -142,25 +180,40 @@ def catalog():
         )
     from onsei.model_library import library_info
 
-    return {"models": result, "basic": BASIC, "library": library_info()}
+    indexed = {row["id"]: row for row in result}
+    for name, peer in ((NAILONG_Q5, S2TT_MODEL), (S2TT_MODEL, NAILONG_Q5)):
+        if indexed[peer]["installed"]:
+            indexed[name]["download_bytes_estimate"] -= sum(models.S2TT_HUB_SIZES[n] for n in SHARED_Q5_FILES)
+    from onsei.s2tt_shared import HAAS_FILE, TOKENIZER_FILES
+    if indexed[S2TT_MODEL]["installed"] and (models.model_dir(S2TT_MODEL) / HAAS_FILE).is_file():
+        indexed[models.DEFAULT_ASR]["download_bytes_estimate"] = 0
+    if indexed[models.DEFAULT_ASR]["installed"] and not (models.model_dir(S2TT_MODEL) / "model.safetensors").exists():
+        indexed[S2TT_MODEL]["download_bytes_estimate"] -= sum(models.S2TT_HUB_SIZES[n] for n in ("model.safetensors", *TOKENIZER_FILES))
+    used = sum(row["bytes"] for row in result) - shared_model_bytes()
+    return {"models": result, "basic": BASIC, "library": {**library_info(), "used_bytes": max(0, used)}}
 
 
-def start_download(names):
+def start_download(names, *, s2tt_pack=None):
     try:
         with FileLock(locks_dir() / "library-change.lock", timeout=0):
-            return _start_download(names)
+            return _start_download(names, s2tt_pack)
     except Timeout as error:
         raise ConflictError("正在更換模型庫，請稍後再下載") from error
 
 
-def _start_download(names):
+def _start_download(names, s2tt_pack=None):
     if not names or len(names) > len(models.REGISTRY) or any((n not in models.REGISTRY for n in names)):
         raise ValueError("請選擇已登錄的模型")
     requested = list(dict.fromkeys(names))
+    if s2tt_pack is not None:
+        pack = Path(s2tt_pack).expanduser()
+        if models.S2TT_MODEL not in requested or not pack.is_absolute() or pack.suffix.lower() != ".zip" or not pack.is_file():
+            raise ValueError("請選擇本機的 Ownsei S2TT Q5 模型 ZIP")
+        s2tt_pack = str(pack.resolve())
     if library_setting().exists() and not models_dir().is_dir():
         raise ValueError("模型庫無法使用，請連接磁碟或更換位置")
     # Check the combined selection before creating any jobs or child processes.
-    models.check_prepare_space(requested)
+    models.check_prepare_space(requested, s2tt_pack=s2tt_pack)
     STATE.mkdir(parents=True, exist_ok=True)
     states = []
     with FileLock(STATE / "model-submit.lock"):
@@ -194,6 +247,10 @@ def _start_download(names):
                 "message": "等待模型準備",
                 "error": None,
             }
+            if name == models.S2TT_MODEL and s2tt_pack is not None:
+                state["s2tt_pack"] = s2tt_pack
+            if name == S2TT_MODEL and models.DEFAULT_ASR in requested and s2tt_pack is None:
+                state["wait_for_haas"] = True
             atomic_json(path, state)
             env = dict(
                 os.environ,
@@ -290,7 +347,7 @@ def delete_model(name):
                 or tasks_pending()
             ):
                 raise ConflictError("已有待處理或執行中任務，請完成後再刪除模型")
-            removed = 0
+            removed = -shared_model_bytes(name)
             targets = (
                 models.model_dir(name),
                 models_dir() / ".sources" / name,
@@ -356,7 +413,14 @@ def worker(name, identity):
                         last_write = time.monotonic()
 
     try:
-        models.prepare(name, progress)
+        options = {"s2tt_pack": state["s2tt_pack"]} if "s2tt_pack" in state else {}
+        if state.get("wait_for_haas"):
+            # Both jobs were queued under the submit lock. Let Haas finish before
+            # the S2TT installer decides whether it needs a separate encoder.
+            progress({"stage": "waiting", "message": "等待 Haas JA F16 以共用語音編碼器"})
+            while (haas_job := read_job(models.DEFAULT_ASR)) and haas_job["status"] in ACTIVE:
+                time.sleep(0.5)
+        models.prepare(name, progress, **options)
         if not installed(name):
             raise ValueError("模型檔案不完整，請重試或查看詳細紀錄")
         state.update(status="completed", stage="completed", message="模型準備完成")

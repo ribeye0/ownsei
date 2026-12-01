@@ -195,6 +195,14 @@ def _load(path):
         return []
 
 
+def shared_name_memory(store, sources):
+    directory = store.path / "cache" / "person-names"
+    if not directory.is_dir():
+        return []
+    with FileLock(str(directory / "registry.lock")):
+        return matching_names(_load(directory / "registry.json"), sources)
+
+
 def name_grammar(ids):
     def literal(value):
         return json.dumps(value, ensure_ascii=False)

@@ -3,7 +3,7 @@ import { createServer } from "vite";
 
 // Load the actual TypeScript modules together so the preferences store is shared.
 export async function preferencesFixture(module) {
-  const vite = await createServer({configFile: false, server: {middlewareMode: true, hmr: false, watch: null}});
+  const vite = await createServer({configFile: false, optimizeDeps: {noDiscovery: true}, server: {middlewareMode: true, hmr: false, watch: null}});
   after(() => vite.close());
   const settings = await vite.ssrLoadModule("/src/interfacePreferences.ts");
   const client = await vite.ssrLoadModule("/src/" + module + ".ts");

@@ -24,3 +24,19 @@ test('Silero segmentation and FireRed filtering have independent requirements wi
   assert.deepEqual(missingProcessingModels(catalog.map(m => ({...m,ready:true})), 'run', 'haas-ja-v1.0-f16',
     'index-nativelong-9b', execution, filter), []);
 });
+test('a legacy Q5 pack only provides the embedded bridge', () => {
+  const installed = [{id:'s2tt', ready:true, qformers:['hant-a']}];
+  const missing = choice => missingProcessingModels(installed, 'translate', '', 's2tt', execution, filter, choice);
+  assert.deepEqual(missing('hant-a'), []);
+  assert.deepEqual(missing('hant-600'), installed);
+  assert.deepEqual(missing('hans-300'), installed);
+});
+
+test('direct speech needs only the selected S2TT bridge and FireRed segmentation', () => {
+  const models = [
+    {id:'speech', ready:true, qformers:['hant-v2-350']},
+    {id:'haas', ready:false}, {id:'silero-vad', ready:false}, {id:'firered-vad', ready:false},
+  ];
+  assert.deepEqual(missingProcessingModels(models,'speech_translate','haas','speech',
+    {vad_engine:'silero'}, {enabled:true}, 'hant-v2-350').map(m=>m.id), ['firered-vad']);
+});

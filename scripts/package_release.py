@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -50,7 +51,7 @@ def production_files(root, platform):
         and not (
             platform == "linux" and (p.suffix in {".cmd", ".bat", ".ps1"} or p.name == "setup_ffmpeg.py")
         )
-        and not (platform == "windows" and p.suffix == ".sh")
+        and not (platform == "windows" and (p.suffix == ".sh" or p.name == "build_s2tt_vulkan.py"))
     ]
 
 
@@ -79,7 +80,23 @@ def trim_engine(directory, engine, platform):
     # Server bundles need only their runtime dependencies, never conversion/CLI tools.
 
 
-def build_release(root, output, target, cache, work, *, source_commit=None):
+def include_s2tt(root, directory, platform, prebuilt):
+    server = "llama-server.exe" if platform == "windows" else "llama-server"
+    library = next((directory / "bin/llama").rglob(server)).parent
+    if prebuilt:
+        expected = "_ownsei_vulkan.cp312-win_amd64.pyd" if platform == "windows" else "_ownsei_vulkan.cpython-312-x86_64-linux-gnu.so"
+        if prebuilt.name != expected:
+            raise ValueError(f"Expected {expected} for {platform}")
+        shutil.copy2(prebuilt, library / expected)
+    else:
+        if (sys.platform == "win32") != (platform == "windows"):
+            raise ValueError(f"Packaging {platform} Vulkan requires its native prebuilt extension")
+        subprocess.run([sys.executable, str(root / "scripts/build_s2tt_vulkan.py"),
+                        "--library", str(library.resolve()), "--output", str(library.resolve())],
+                       cwd=root, check=True)
+
+
+def build_release(root, output, target, cache, work, *, source_commit=None, s2tt_prebuilt=None):
     if target not in TARGETS:
         raise ValueError("Unsupported release target")
     platform, _, backend = target.split("-")
@@ -109,6 +126,8 @@ def build_release(root, output, target, cache, work, *, source_commit=None):
         for engine, assets in engine_assets(platform, backend).items():
             install_engine(directory, engine, assets, platform, cache)
             trim_engine(directory / "bin" / engine, engine, platform)
+        if backend == "vulkan":
+            include_s2tt(root, directory, platform, s2tt_prebuilt)
         if backend != "cuda":
             (directory / "third_party/NVIDIA-CUDA-EULA.html").unlink(missing_ok=True)
         metadata = {
@@ -139,6 +158,8 @@ locations. See README.md for platform defaults, preference files and upgrades.
 
 Haas uses speech.cpp Vulkan. Translation uses llama.cpp {backend.upper()}.
 """
+        if backend == "vulkan":
+            instructions += "\nVulkan S2TT is prebuilt. In Model management, import the Ownsei Q5 model ZIP, then select the Q5 translation model for the track.\n"
         if platform == "windows":
             instructions += "\nRequires Windows 10/11 x64 and current GPU drivers. Setup downloads a pinned\nFFmpeg LGPL build directly from upstream if FFmpeg is not installed.\nWindows bundles require a native Windows smoke test before a stable release.\n"
         else:
@@ -179,7 +200,7 @@ Haas uses speech.cpp Vulkan. Translation uses llama.cpp {backend.upper()}.
     return {"file": result.name, "bytes": result.stat().st_size, "sha256": sha, "target": target}
 
 
-def publish(root, output, targets, cache, work=None):
+def publish(root, output, targets, cache, work=None, s2tt_windows=None):
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=root):
         raise ValueError("Commit or stash changes before building a release")
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
@@ -208,7 +229,8 @@ def publish(root, output, targets, cache, work=None):
             {"file": path.name, "bytes": path.stat().st_size, "sha256": source["sha256"], "target": "source"}
         ]
         for target in targets:
-            results.append(build_release(snapshot, bundles, target, cache, work, source_commit=commit))
+            results.append(build_release(snapshot, bundles, target, cache, work, source_commit=commit,
+                                         s2tt_prebuilt=s2tt_windows if target == "windows-x64-vulkan" else None))
         (bundles / "SHA256SUMS").write_text("".join(f"{r['sha256']}  {r['file']}\n" for r in results))
         (bundles / "releases.json").write_text(
             json.dumps([{**r, "source_commit": commit} for r in results], indent=2) + "\n"
@@ -225,10 +247,11 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts/release/platforms")
     parser.add_argument("--cache", type=Path, default=ROOT / "downloads")
     parser.add_argument("--work", type=Path, default=None)
+    parser.add_argument("--s2tt-windows", type=Path, help="CPython 3.12 Windows x64 S2TT extension")
     args = parser.parse_args()
     targets = args.target or ["linux-x64-vulkan", "windows-x64-vulkan"]
     try:
-        results = publish(ROOT, args.output.resolve(), targets, args.cache.resolve(), args.work)
+        results = publish(ROOT, args.output.resolve(), targets, args.cache.resolve(), args.work, args.s2tt_windows)
     except ValueError as error:
         parser.error(str(error))
     print(json.dumps(results, indent=2))

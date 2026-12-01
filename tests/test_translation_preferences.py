@@ -188,7 +188,7 @@ def test_previous_factory_style_updates_editable_settings_but_not_pinned_jobs(ta
 def test_equivalent_glossary_format_does_not_invalidate_results(store):
     store.update_settings({"glossary": {"語": "用詞"}})
     before = store.input_snapshot("track")
-    job = store.new_job("translate", {"track_ids": ["track"]})
+    job = store.new_job("translate", {"translation": "index-translate-9b", "track_ids": ["track"]})
     snapshot = job["options"]["input_snapshots"]["track"]
     run = store.new_translation_run(snapshot, "index-translate-9b")
     store.update_settings({"glossary_entries": [entry()]})
@@ -223,7 +223,7 @@ def test_running_and_resumed_jobs_keep_global_settings_even_if_live_file_invalid
     import onsei.global_preferences as globals
 
     save_global([entry(zh="初始用詞")], 0)
-    options = {"track_ids": ["track"]}
+    options = {"translation": "index-translate-9b", "track_ids": ["track"]}
     original = copy.deepcopy(options)
     job = store.new_job("translate", options)
     save_global([entry(zh="之後用詞")], 1)
@@ -265,7 +265,7 @@ def test_global_api_and_per_project_styles_and_job_freezing(client, store):
     assert client.get(base).json()["settings"]["translation_style"] == "繁體自訂"
     # Batch override selects its language prompt, leaving project preference intact.
     job = client.post(
-        base + "/jobs", json={"action": "translate", "track_ids": ["track"], "target_language": "zh-Hans"}
+        base + "/jobs", json={"action": "translate", "translation": "index-translate-9b", "track_ids": ["track"], "target_language": "zh-Hans"}
     ).json()
     assert job["options"]["translation_settings"]["translation_style"] == "简体自订"
     assert job["options"]["translation_settings"]["global_glossary"] == [entry()]
@@ -312,7 +312,7 @@ def test_pipeline_uses_pinned_style_and_terms_and_preserves_old_results(store, m
 
     monkeypatch.setattr(pipeline, "Llama", Engine)
     save_global([entry(zh="初始用詞")], 0)
-    job = store.new_job("translate", {"track_ids": ["track"]})
+    job = store.new_job("translate", {"translation": "index-translate-9b", "track_ids": ["track"]})
     globals.global_path().write_text("invalid-current-global-settings")
     snapshot = job["options"]["input_snapshots"]["track"]
     outputs = process_translation(store, "track", "index-translate-9b", lambda _: None, snapshot=snapshot)
@@ -332,6 +332,7 @@ def test_direct_job_overrides_do_not_use_saved_language_style(store):
     job = store.new_job(
         "translate",
         {
+            "translation": "index-translate-9b",
             "track_ids": ["track"],
             "translation_settings": {"target_language": "zh-Hans", "translation_style": "本次专用"},
         },
@@ -365,7 +366,7 @@ def test_full_processing_context_is_frozen_before_asr_and_changed_project_terms_
 
     monkeypatch.setattr(pipeline, "Llama", no_engine)
     store.update_settings({"notes": "原備註", "glossary_entries": [entry()]})
-    job = store.new_job("run", {"track_ids": ["track"]})
+    job = store.new_job("run", {"translation": "index-translate-9b", "track_ids": ["track"]})
     context = job["options"]["translation_context"]
     assert context == {"notes": "原備註", "glossary_entries": [entry()], "glossary": {"語": "用詞"}}
     store.update_settings({"glossary_entries": [entry(zh="修改後用詞")]})

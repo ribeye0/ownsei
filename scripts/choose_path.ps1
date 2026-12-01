@@ -1,4 +1,4 @@
-param([ValidateSet('file','directory')][string]$Kind, [string]$Initial = '')
+param([ValidateSet('file','directory','model')][string]$Kind, [string]$Initial = '')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $dialog = $null
@@ -115,6 +115,10 @@ namespace Ownsei
         $dialog = New-Object System.Windows.Forms.OpenFileDialog
         $dialog.Title = 'Ownsei - Select audio'
         $dialog.Filter = 'Audio|*.wav;*.flac;*.mp3;*.m4a;*.ogg;*.opus|All files|*.*'
+        if ($Kind -eq 'model') {
+            $dialog.Title = 'Ownsei - Select Q5 model pack'
+            $dialog.Filter = 'Q5 ZIP|*.zip'
+        }
         $dialog.CheckFileExists = $true
         $dialog.InitialDirectory = $initialDirectory
     }

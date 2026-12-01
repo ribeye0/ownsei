@@ -15,7 +15,8 @@ from onsei.diskspace import RESERVE, capacity_message, existing_directory, requi
 
 from onsei.catalog import (
     REGISTRY as REGISTRY,
-    FIRERED_BYTES,
+    FIRERED_BYTES, NAILONG_Q5, SHARED_Q5_FILES,
+    S2TT_MODEL, S2TT_REVISION, S2TT_HUB_SIZES,
     vad_libraries,
     SPEECH_FILES as SPEECH_FILES,
     ASR_MODELS as ASR_MODELS,
@@ -34,6 +35,10 @@ def translation_files(name):
 
 
 def required_files(name):
+    if name == S2TT_MODEL:
+        from onsei.s2tt_bundle import BUNDLE_FILES
+
+        return list(BUNDLE_FILES)
     if name == "firered-vad":
         from onsei.vad_worker import HASHES
 
@@ -55,10 +60,41 @@ def vad_runtime_ready():
     return all((directory / path).is_file() for path in vad_libraries(platform))
 
 
-def check_prepare_space(names):
+def check_prepare_space(names, *, s2tt_pack=None):
     requirements = []
-    for name in dict.fromkeys(names):
-        if not check_manifest(name, verify=False):
+    budgeted_shared = set()
+    names = tuple(dict.fromkeys(names))
+    for name in names:
+        if name in (S2TT_MODEL, NAILONG_Q5):
+            from onsei.s2tt_install import hub_space_required
+
+            if name == S2TT_MODEL and s2tt_pack is not None:
+                continue  # The importer checks the actual archive after reusing any local decoder.
+            if name == NAILONG_Q5 and check_manifest(name, verify=False):
+                continue
+            destination = model_dir(name)
+            peer = model_dir(NAILONG_Q5 if name == S2TT_MODEL else S2TT_MODEL)
+            from onsei.s2tt_shared import HAAS_FILE
+            from onsei.s2tt_bundle import WEIGHTS
+            files = SHARED_Q5_FILES if name == NAILONG_Q5 else S2TT_HUB_SIZES
+            missing = []
+            for file in files:
+                if file == WEIGHTS and not (destination / WEIGHTS).exists() and (
+                    DEFAULT_ASR in names or (destination / HAAS_FILE).is_file() or check_manifest(DEFAULT_ASR, verify=False)
+                ):
+                    continue
+                size = S2TT_HUB_SIZES[file]
+                if file in SHARED_Q5_FILES:
+                    if file in budgeted_shared or ((peer / file).is_file() and (peer / file).stat().st_size == size):
+                        continue
+                    budgeted_shared.add(file)
+                path = destination / file
+                if not path.is_file() or path.stat().st_size != size:
+                    missing.append(file)
+            requirements.append((destination, hub_space_required(destination, missing)))
+        elif name == DEFAULT_ASR and (model_dir(S2TT_MODEL) / SPEECH_FILES[name][0]).is_file():
+            continue  # Verified peer reuse checks copy space if hard links are unavailable.
+        elif not check_manifest(name, verify=False):
             size = int(MODEL_INFO[name][4] * 10**9 * 1.15)
             destination, cache = model_dir(name), download_cache()
             requirements.append((destination, size))
@@ -220,7 +256,11 @@ def check_manifest(name, progress=None, *, verify=True, directory=None):
             and metadata.get("repo") == "local:Ownsei/Index-Translate-9B-SFT48-GGUF"
             and metadata.get("revision") == GGUF_SHA256[name]
         )
-        if not legacy_sft48 and (
+        legacy_s2tt = (
+            name == S2TT_MODEL and metadata.get("repo") == "IndexTeam/Index-Nailong-9B-GGUF"
+            and metadata.get("revision") == S2TT_REVISION
+        )
+        if not (legacy_sft48 or legacy_s2tt) and (
             metadata.get("repo") != REGISTRY[name][0] or metadata.get("revision") != REGISTRY[name][1]
         ):
             return False
@@ -232,6 +272,22 @@ def check_manifest(name, progress=None, *, verify=True, directory=None):
         ):
             return False
         required = required_files(name)
+        if name == S2TT_MODEL:
+            from onsei.s2tt_bundle import QFORMER_FILES, WEIGHTS
+            from onsei.s2tt_shared import HAAS_FILE, HAAS_HASH
+            hub_files = set(S2TT_HUB_SIZES)
+            if HAAS_FILE in hashes:
+                if hashes[HAAS_FILE] != HAAS_HASH or WEIGHTS in hashes or legacy_s2tt or metadata.get("source") == "zip":
+                    return False
+                required = [HAAS_FILE if n == WEIGHTS else n for n in required]
+                hub_files = (hub_files - {WEIGHTS}) | {HAAS_FILE}
+
+            if hashes.get("bundle.json") != S2TT_REVISION:
+                return False
+            if any(hashes[f] != digest for f, digest in QFORMER_FILES.items() if f in hashes):
+                return False
+            if not legacy_s2tt and metadata.get("source") != "zip" and not hub_files <= hashes.keys():
+                return False
         if name in SPEECH_FILES and hashes.get(SPEECH_FILES[name][0]) != SPEECH_FILES[name][1]:
             return False
         if name == "firered-vad":
@@ -267,7 +323,7 @@ def check_manifest(name, progress=None, *, verify=True, directory=None):
         return False
 
 
-def prepare(name: str, progress=None) -> Path:
+def prepare(name: str, progress=None, *, s2tt_pack=None) -> Path:
     if name not in REGISTRY:
         raise ValueError(f"Unknown model: {name}")
     STATE.mkdir(parents=True, exist_ok=True)
@@ -275,7 +331,24 @@ def prepare(name: str, progress=None) -> Path:
     with FileLock(locks_dir() / "model-operation.lock"):
         if library_setting().exists() and not models_dir().is_dir():
             raise ValueError("模型庫無法使用，請連接磁碟或更換位置")
-        check_prepare_space([name])
+        check_prepare_space([name], s2tt_pack=s2tt_pack)
+        if s2tt_pack is not None:
+            from onsei.s2tt_install import install_pack
+
+            if name != S2TT_MODEL:
+                raise ValueError("只有 Q5 語音翻譯模型支援 ZIP 匯入")
+            directory = model_dir(name)
+            from onsei.s2tt_shared import HAAS_FILE, HAAS_HASH
+            try:
+                previous = json.loads((directory / "onsei-model.json").read_bytes())["sha256"]
+            except (FileNotFoundError, ValueError, TypeError, KeyError):
+                previous = {}
+            hashes = install_pack(s2tt_pack, directory, progress)
+            repo, revision, _ = REGISTRY[name]
+            atomic_json(directory / "onsei-model.json", {"repo": repo, "revision": revision, "source": "zip", "sha256": hashes})
+            if isinstance(previous, dict) and previous.get(HAAS_FILE) == HAAS_HASH:
+                (directory / HAAS_FILE).unlink(missing_ok=True)
+            return directory
         return _prepare(name, progress)
 
 
@@ -318,6 +391,16 @@ def download_vad_weights(repo, revision, directory, hashes, progress):
 
 def _prepare(name, progress):
     repo, revision, kind = REGISTRY[name]
+    if name in (S2TT_MODEL, NAILONG_Q5):
+        from onsei.s2tt_install import install_hub
+
+        directory = model_dir(name)
+        hashes = install_hub(repo, revision, directory, progress, decoder_only=name == NAILONG_Q5)
+        metadata = {"repo": repo, "revision": revision, "sha256": hashes}
+        if name == NAILONG_Q5:
+            metadata["file"] = GGUF[name]
+        atomic_json(directory / "onsei-model.json", metadata)
+        return directory
     if kind == "speech":
         from onsei.backend import binary
 
@@ -327,6 +410,12 @@ def _prepare(name, progress):
     directory = model_dir(name)
     if check_manifest(name, progress):
         return directory
+    if name == DEFAULT_ASR:
+        from onsei.s2tt_install import reuse_peer_file
+        filename, checksum = SPEECH_FILES[name]
+        if reuse_peer_file(model_dir(S2TT_MODEL), directory / filename, checksum):
+            atomic_json(directory / "onsei-model.json", {"repo": repo, "revision": revision, "sha256": {filename: checksum}})
+            return directory
     staging = download_cache() / "downloads" / name
     if name == "firered-vad":
         from onsei.vad_worker import HASHES

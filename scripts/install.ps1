@@ -19,7 +19,9 @@ if (!(Test-Path -LiteralPath $uv)) {
     Remove-Item -LiteralPath $archive
 }
 Run-Checked $uv @('python','install','3.12')
-Run-Checked $uv @('sync','--locked','--no-dev','--python','3.12')
+$sync = @('sync','--locked','--no-dev','--python','3.12')
+if (Get-ChildItem bin/llama -Recurse -Filter '_ownsei_vulkan*.pyd' -ErrorAction SilentlyContinue) { $sync += @('--extra','s2tt-vulkan') }
+Run-Checked $uv $sync
 $python = Join-Path $root '.venv\Scripts\python.exe'
 Run-Checked $python @('scripts/setup_engines.py')
 Run-Checked $python @('scripts/setup_ffmpeg.py')

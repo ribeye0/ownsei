@@ -6,7 +6,7 @@ from onsei.domain import subtitle_zh
 from onsei.translation_contract import polluted
 from onsei.translation_policy import STYLE_INSTRUCTION, HONORIFICS
 from onsei.preferences import effective_style, effective_glossary, translation_preferences
-from onsei.context import NATIVE_LONG
+from onsei.context import NATIVE_LONG_MODELS
 
 INSTRUCTION = (
     STYLE_INSTRUCTION
@@ -100,7 +100,7 @@ def build_prompt(model: str, data: dict) -> tuple[str, list[dict], dict[str, str
         else ""
     )
 
-    if model == NATIVE_LONG:
+    if model in NATIVE_LONG_MODELS:
         prompt = (
             native_document_prefix(preferences["target_language"], data.get("document", []))
             + (

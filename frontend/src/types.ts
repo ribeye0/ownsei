@@ -1,3 +1,4 @@
+import type { QFormer } from "./TranslationSettings";
 import type {Job} from "./JobPanel";
 export type Track = {
   id: string;
@@ -42,5 +43,5 @@ export type TranscriptVersion = {
   created_at_estimated?: boolean;
 };
 export type TranslationVersion = { id: string; model: string; created_at: number; active: boolean; translated: number; manual: number; stale: number;
-  target_language?:"zh-Hant"|"zh-Hans"; translation_style?:string; stage?:"draft"|"review"; scope?:"full"|"selected"; status?:string; parent_result_id?:string|null; reviewed?:number; patch_count?:number; issue_count?:number };
+  translation_options?:{qformer?:QFormer}; target_language?:"zh-Hant"|"zh-Hans"; translation_style?:string; stage?:"draft"|"review"; scope?:"full"|"selected"; status?:string; parent_result_id?:string|null; reviewed?:number; patch_count?:number; issue_count?:number };
 export type TrackView = {track:Track; cues:Cue[]; versions:TranscriptVersion[]; translations:TranslationVersion[]; files:string[]};

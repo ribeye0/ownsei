@@ -139,6 +139,7 @@ export function JobPanel({
     interrupted: ui("已中斷"),
   };
   const actions: Record<string, string> = {
+    speech_translate: ui("S2TT 語音直譯（免轉錄）"),
     run: ui("轉錄 → 翻譯 → 匯出"),
     transcribe: ui("日文轉錄"),
     translate: ui("中文翻譯"),
@@ -288,6 +289,7 @@ export function JobPanel({
                           ([name, stage]) => (
                             <span key={name}>
                               {{
+                                segment: ui("語音切段"),
                                 transcribe: ui("轉錄"),
                                 align: ui("對齊"),
                                 translate: ui("翻譯"),
@@ -332,6 +334,7 @@ export function JobPanel({
                       <strong>
                         {
                           {
+                            segment: ui("語音切段"),
                             transcribe: ui("轉錄"),
                             translate: ui("翻譯"),
                             export: ui("匯出"),
@@ -348,6 +351,7 @@ export function JobPanel({
                         j.id.slice(0, 8) +
                         " " +
                         ({
+                          segment: ui("語音切段"),
                           transcribe: ui("轉錄進度"),
                           translate: ui("翻譯進度"),
                           export: ui("匯出進度"),

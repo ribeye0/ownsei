@@ -12,7 +12,8 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
-from onsei.models import ASR_MODELS, DEFAULT_ASR, DEFAULT_TRANSLATION
+from onsei.catalog import NAILONG_Q5
+from onsei.models import ASR_MODELS, DEFAULT_ASR
 from onsei.metrics import GpuMetrics
 from onsei.storage import Store
 from onsei.util import STATE, atomic_json, gpu_lock_path
@@ -125,6 +126,8 @@ def _run_job(store: Store, job_id: str):
             weights = (
                 {"transcribe": 0.55, "translate": 0.4, "export": 0.05}
                 if action == "run"
+                else {"segment": 0.05, "translate": 0.9, "export": 0.05}
+                if action == "speech_translate"
                 else {"transcribe": 0.95, "export": 0.05}
                 if action == "transcribe"
                 else {"translate": 0.95, "export": 0.05}
@@ -136,7 +139,7 @@ def _run_job(store: Store, job_id: str):
             job["track_outcomes"] = {}
 
             def process_track(track):
-                if action in ("run", "transcribe"):
+                if action in ("run", "transcribe", "speech_translate"):
                     from onsei.source import validate_source
 
                     validate_source(store, track)
@@ -220,7 +223,11 @@ def _run_job(store: Store, job_id: str):
                             ),
                         ),
                     )
-                if action in ("translate", "run"):
+                if action == "speech_translate":
+                    from onsei.s2tt_job import segment_audio
+
+                    stage("segment", lambda: segment_audio(store, track, options["segment_generation"], progress))
+                if action in ("translate", "run", "speech_translate"):
                     from onsei.translation_pipeline import process_translation
 
                     stage(
@@ -228,7 +235,7 @@ def _run_job(store: Store, job_id: str):
                         lambda: process_translation(
                             store,
                             track.id,
-                            options.get("translation", DEFAULT_TRANSLATION),
+                            options.get("translation", NAILONG_Q5),
                             progress,
                             snapshot=options.get("input_snapshots", {}).get(track.id)
                             if action != "run"
@@ -238,11 +245,11 @@ def _run_job(store: Store, job_id: str):
                             translation_settings=options.get("translation_settings"),
                             translation_options=options.get("translation_options"),
                             translation_context=options.get("translation_context")
-                            if action == "run"
+                            if action in ("run", "speech_translate")
                             else None,
                         ),
                     )
-                if action in ("transcribe", "translate", "run", "export"):
+                if action in ("transcribe", "translate", "run", "speech_translate", "export"):
                     from onsei.export import export_track
 
                     output = options.get("processing_outputs", {}).get(track.id, {})
@@ -446,7 +453,7 @@ def resume_job(store, old):
         raise ValueError("Job already active")
     if old["action"] in ("transcribe", "run") and old["options"].get("asr", DEFAULT_ASR) not in ASR_MODELS:
         raise ValueError("此轉錄模型已停止支援，請選擇 Haas 建立新任務。")
-    job = store.new_job(old["action"], old["options"])
+    job = store.new_job(old["action"], old["options"], resuming=True)
     job["resume"] = {
         "job_id": old["id"],
         "stages": old.get("stages", {}),

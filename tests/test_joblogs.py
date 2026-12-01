@@ -112,7 +112,7 @@ def test_stage_progress_persists_independently_through_failure_and_resume(tmp_pa
     monkeypatch.setattr(asr, "transcribe", recognize)
     monkeypatch.setattr(translation, "process_translation", translate)
     monkeypatch.setattr(exports, "export_track", lambda *args, **kwargs: [])
-    job = store.new_job("run", {"track_ids": ["t"]})
+    job = store.new_job("run", {"translation": "index-translate-9b", "track_ids": ["t"]})
     runner.run_job(store, job["id"])
     failed = store.job(job["id"])
     assert failed["status"] == "partial"

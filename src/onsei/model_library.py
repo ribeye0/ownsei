@@ -92,20 +92,17 @@ def _move(source, target):
                 raise ValueError(f"目的地已有不同的模型：{dest}")
         plan.append((name, origin, dest, files, (dest / "onsei-model.json").is_file()))
     same_volume = existing_directory(source).stat().st_dev == target.stat().st_dev
+    # Track physical source files so a move across volumes preserves shared weights.
+    def source_key(path):
+        stat = path.stat()
+        return (stat.st_dev, stat.st_ino) if stat.st_nlink > 1 and stat.st_ino else path
+
+    relocated = {source_key(origin / f): dest / f
+                 for _, origin, dest, files, present in plan if present for f in files}
     if not same_volume:
-        require_space(
-            [
-                (
-                    target,
-                    sum(
-                        (origin / f).stat().st_size
-                        for _, origin, _, files, present in plan
-                        if not present
-                        for f in files
-                    ),
-                )
-            ]
-        )
+        sizes = {source_key(origin / f): (origin / f).stat().st_size
+                 for _, origin, _, files, present in plan if not present for f in files}
+        require_space([(target, sum(size for key, size in sizes.items() if key not in relocated))])
     for name, origin, dest, files, present in plan:
         if present:
             continue
@@ -114,9 +111,10 @@ def _move(source, target):
             staged.mkdir()
             for filename in files:
                 src, out = origin / filename, staged / filename
-                if same_volume:
+                link_source = relocated.get(source_key(src), src if same_volume else None)
+                if link_source is not None:
                     try:
-                        os.link(src, out)
+                        os.link(link_source, out)
                         continue
                     except OSError as error:
                         if error.errno not in {
@@ -127,6 +125,7 @@ def _move(source, target):
                             errno.ENOSYS,
                         } and getattr(error, "winerror", None) not in {1, 17, 50}:
                             raise
+                        require_space([(target, src.stat().st_size)])
                 shutil.copy2(src, out)
             if not models.check_manifest(name, directory=staged):
                 raise ValueError(f"搬移校驗失敗：{name}")
@@ -144,6 +143,7 @@ def _move(source, target):
                 for filename in files:  # receipt last
                     if not (dest / filename).exists():
                         (staged / filename).rename(dest / filename)
+        relocated.update({source_key(origin / f): dest / f for f in files})
     atomic_json(library_setting(), {"models_dir": str(target)})
     # Only unlink receipt-listed files after the destination is live. Preserve
     # unrelated files and legacy download metadata, including on retry.

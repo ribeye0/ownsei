@@ -113,6 +113,7 @@ def test_target_style_pinned_and_old_manual_results_unchanged(store, monkeypatch
     original = store.cues("track1")[0]
     store.edit(original.id, {"zh_override": "人工校對"})
     options = {
+        "translation": "index-translate-9b",
         "track_ids": ["track1"],
         "translation_settings": {"target_language": "zh-Hans", "translation_style": "簡短口語"},
     }
@@ -169,6 +170,7 @@ def test_empty_batch_and_unknown_version_rejected(client, store):
         base + "/jobs",
         json={
             "action": "translate",
+            "translation": "index-translate-9b",
             "track_ids": ["track1"],
             "transcript_versions": {"track1": "version1"},
             "target_language": "zh-Hans",
@@ -404,7 +406,7 @@ def test_batch_continues_content_failure_and_resume_skips_complete_track(store, 
 
     monkeypatch.setattr(pipeline, "process_translation", translate)
     monkeypatch.setattr(exports, "export_track", lambda *_args, **_kw: [])
-    job = store.new_job("translate", {"track_ids": ["track1", "track2"], "continue_on_error": True})
+    job = store.new_job("translate", {"translation": "index-translate-9b", "track_ids": ["track1", "track2"], "continue_on_error": True})
     runner.run_job(store, job["id"])
     partial = store.job(job["id"])
     assert partial["status"] == "partial" and partial["track_outcomes"]["track2"]["status"] == "completed"
@@ -437,6 +439,6 @@ def test_batch_stops_shared_model_failure(store, tmp_path, monkeypatch):
         raise ValueError("Translation model missing; run ownsei models prepare")
 
     monkeypatch.setattr(pipeline, "process_translation", fail)
-    job = store.new_job("translate", {"track_ids": ["track1", "track2"], "continue_on_error": True})
+    job = store.new_job("translate", {"translation": "index-translate-9b", "track_ids": ["track1", "track2"], "continue_on_error": True})
     runner.run_job(store, job["id"])
     assert calls == ["track1"] and store.job(job["id"])["status"] == "failed"

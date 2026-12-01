@@ -44,7 +44,49 @@ _PREVIOUS_DEFAULT_HANS = (
     "字幕句尾不加句号或逗号，保留问号、感叹号和必要的省略号。"
 )
 _PREVIOUS_HANS = _PREVIOUS_DEFAULT_HANS.replace("自然、顺口。", "自然、顺口、简洁。", 1)
+_TURN_DEFAULT_HANT = (
+    "將日語角色台詞譯成適合日式二次元動畫字幕的台灣繁體中文。讓對白像角色當面說出口一樣，自然、順口。"
+    "從角色對誰說話、當下是什麼心情，拿捏自稱、稱呼和句尾語氣，保留原文的親疏。"
+    "遇到口吃、拉長音、停頓或重複，用中文的節奏表現。"
+    "日文省略主語時，先看前後句在談誰、動作或感受屬於誰。換人接話時，後一人的「我」只指接話的人。"
+    "只有指向明確、中文也需要時，才補出主語。"
+    "\n原文說得直白，譯文就直白，委婉處也保留分寸。用詞與稱呼以使用者的術語和備註為優先。"
+    "忠於原意與人物關係，直接對話維持角色口吻，不改寫成第三人稱旁白。"
+    "字幕句尾不加句號或逗號，保留問號、驚嘆號與必要的省略號。"
+)
+_TURN_DEFAULT_HANS = (
+    "将日语角色台词译成适合日式二次元动画字幕的简体中文。让对白像角色当面说出来一样，自然、顺口。"
+    "根据角色在跟谁说话、当下是什么心情，把握自称、称呼和句尾语气，保留原文的礼貌与亲疏。"
+    "遇到结巴、拖长音、停顿或重复，用中文的节奏表现。"
+    "日文省略主语时，先看前后句在谈谁、动作或感受属于谁。换人接话时，后一人的“我”只指接话的人。"
+    "只有指向明确、中文也需要时，才补出主语。"
+    "\n原文说得直白，译文就直白，委婉处也保留分寸。用词与称呼以用户的术语和备注为先。"
+    "忠于原意和人物关系，直接对话保留角色口吻，不改写成第三人称旁白。"
+    "字幕句尾不加句号或逗号，保留问号、感叹号和必要的省略号。"
+)
+_CONTEXT_ONLY_DEFAULT_HANT = (
+    "將日語角色台詞譯成適合日式二次元動畫字幕的台灣繁體中文。讓對白像角色當面說出口一樣，自然、順口。"
+    "從角色對誰說話、當下是什麼心情，拿捏自稱、稱呼和句尾語氣，保留原文的親疏。"
+    "遇到口吃、拉長音、停頓或重複，用中文的節奏表現。"
+    "原文省略主語時，先看上下文在談誰、動作或感受屬於誰。"
+    "只有指向明確、中文也需要時，才補出主語。"
+    "\n原文說得直白，譯文就直白，委婉處也保留分寸。用詞與稱呼以使用者的術語和備註為優先。"
+    "忠於原意與人物關係，直接對話維持角色口吻，不改寫成第三人稱旁白。"
+    "字幕句尾不加句號或逗號，保留問號、驚嘆號與必要的省略號。"
+)
+_CONTEXT_ONLY_DEFAULT_HANS = (
+    "将日语角色台词译成适合日式二次元动画字幕的简体中文。让对白像角色当面说出来一样，自然、顺口。"
+    "根据角色在跟谁说话、当下是什么心情，把握自称、称呼和句尾语气，保留原文的礼貌与亲疏。"
+    "遇到结巴、拖长音、停顿或重复，用中文的节奏表现。"
+    "原文省略主语时，先看上下文在谈谁、动作或感受属于谁。"
+    "只有指向明确、中文也需要时，才补出主语。"
+    "\n原文说得直白，译文就直白，委婉处也保留分寸。用词与称呼以用户的术语和备注为先。"
+    "忠于原意和人物关系，直接对话保留角色口吻，不改写成第三人称旁白。"
+    "字幕句尾不加句号或逗号，保留问号、感叹号和必要的省略号。"
+)
 _OLD_TRADITIONAL_STYLES = (
+    _CONTEXT_ONLY_DEFAULT_HANT,
+    _TURN_DEFAULT_HANT,
     _PREVIOUS_DEFAULT_HANT.replace("字幕的繁體中文", "字幕的台灣繁體中文").replace("禮貌與親疏", "親疏"),
     _PREVIOUS_DEFAULT_HANT,
     _PREVIOUS_HANT,
@@ -53,6 +95,8 @@ _OLD_TRADITIONAL_STYLES = (
     _OLD_HANT.replace("音聲字幕的繁體中文", "音聲字幕的台灣繁體中文", 1),
 )
 _OLD_SIMPLIFIED_STYLES = (
+    _CONTEXT_ONLY_DEFAULT_HANS,
+    _TURN_DEFAULT_HANS,
     _PREVIOUS_DEFAULT_HANS,
     _OLD_HANS,
     _PREVIOUS_HANS,
@@ -181,7 +225,7 @@ def person_name_occurs(name, source):
     )
 
 
-def effective_glossary(settings, sources):
+def effective_glossary(settings, sources, *, include_unmatched_project=True):
     from onsei.translation_policy import DEFAULT_GLOSSARY
 
     global_entries = normalize_entries(settings.get("global_glossary", DEFAULT_GLOSSARY))
@@ -234,6 +278,7 @@ def effective_glossary(settings, sources):
                 continue
             if value is not None:
                 terms[word] = value
-    terms.update({ja: zh for ja, zh in local.items() if zh is not None})
+    if include_unmatched_project:
+        terms.update({ja: zh for ja, zh in local.items() if zh is not None})
     converter = converter_for(settings)
     return {word: converter.convert(value) for word, value in terms.items()}

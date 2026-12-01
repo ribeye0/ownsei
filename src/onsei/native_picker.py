@@ -18,8 +18,8 @@ _dialog = threading.Lock()
 _log = logging.getLogger(__name__)
 
 
-def choose_path(kind: Literal["file", "directory"], initial: str = "") -> str | None:
-    if kind not in {"file", "directory"}:
+def choose_path(kind: Literal["file", "directory", "model"], initial: str = "") -> str | None:
+    if kind not in {"file", "directory", "model"}:
         raise ValueError("Unknown selection kind")
     if sys.platform == "win32":
         return choose_windows_path(kind, initial)
@@ -34,12 +34,15 @@ def choose_path(kind: Literal["file", "directory"], initial: str = "") -> str | 
         start = Path.home()
     title = "Ownsei — 選擇資料夾" if kind == "directory" else "Ownsei — 選擇音檔"
     patterns = " ".join(f"*{suffix} *{suffix.upper()}" for suffix in sorted(FORMATS))
+    label = "音訊檔案"
+    if kind == "model":
+        title, patterns, label = "Ownsei — 選擇 Q5 模型包", "*.zip *.ZIP", "Q5 ZIP"
     if Path(program).name == "kdialog":
         args = [program, "--title", title]
         args += (
             ["--getexistingdirectory", str(start)]
             if kind == "directory"
-            else ["--getopenfilename", str(start), f"{patterns}|音訊檔案"]
+            else ["--getopenfilename", str(start), f"{patterns}|{label}"]
         )
     else:
         args = [
@@ -48,7 +51,7 @@ def choose_path(kind: Literal["file", "directory"], initial: str = "") -> str | 
             "--title=" + title,
             "--filename=" + str(start) + ("/" if start.is_dir() else ""),
         ]
-        args += ["--directory"] if kind == "directory" else ["--file-filter=音訊檔案 | " + patterns]
+        args += ["--directory"] if kind == "directory" else [f"--file-filter={label} | {patterns}"]
     if not _dialog.acquire(blocking=False):
         raise ValueError("檔案選擇器已開啟，請先完成或取消目前的選擇。")
     try:
@@ -66,6 +69,8 @@ def choose_path(kind: Literal["file", "directory"], initial: str = "") -> str | 
             raise ValueError("請選擇資料夾。")
         if kind == "file" and (not path.is_file() or path.suffix.lower() not in FORMATS):
             raise ValueError("請選擇支援的音訊檔案。")
+        if kind == "model" and (not path.is_file() or path.suffix.lower() != ".zip"):
+            raise ValueError("請選擇 Q5 模型 ZIP")
         return str(path)
     except OSError as error:
         raise ValueError("無法啟動系統檔案選擇器，請確認桌面環境及 zenity／kdialog 安裝。") from error
@@ -120,6 +125,8 @@ def choose_windows_path(kind, initial):
             raise ValueError("請選擇資料夾。")
         if kind == "file" and (not path.is_file() or path.suffix.lower() not in FORMATS):
             raise ValueError("請選擇支援的音訊檔案。")
+        if kind == "model" and (not path.is_file() or path.suffix.lower() != ".zip"):
+            raise ValueError("請選擇 Q5 模型 ZIP")
         return str(path)
     except FileNotFoundError as error:
         raise ValueError(

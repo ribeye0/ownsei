@@ -85,7 +85,7 @@ def test_retry_after_interrupted_migration_preserves_data_and_valid_backup(tmp_p
 
 def test_copy_closes_source_and_target_and_commits_job_cleanup(tmp_path, handles):
     original = Store.create(tmp_path / "原始 # 專案", "原始資料")
-    original.new_job("translate", {})
+    original.new_job("translate", {"translation": "index-translate-9b"})
     before = file_hash(original.path / "project.db")
     copied = project_copy.copy_project(original.path, tmp_path / "複製專案")
     assert copied.settings()["title"] == "原始資料"
@@ -148,7 +148,7 @@ def test_copied_legacy_registry_uses_local_projects_and_preserves_external_regis
     assert api.project("ext").path == external.path
     with api.registry() as db:
         assert dict(db.execute("SELECT id,path FROM projects")) == {"abc": "abc", "ext": str(external.path)}
-    copied.new_job("translate", {})
+    copied.new_job("translate", {"translation": "index-translate-9b"})
     assert modelmanager.tasks_pending()
 
 

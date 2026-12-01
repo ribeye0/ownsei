@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="768" height="632" viewBox="0 0 768 632" role="img" aria-labelledby="title desc" xml:lang="zh-Hant">
-  <title id="title">Ownsei 的語音辨識與翻譯架構</title>
-  <desc id="desc">日語音軌經 FireRedVAD 切分，再由 speech.cpp 執行 Haas JA F16，轉成帶時間戳的日文逐字稿。llama.cpp 執行 Index-Nailong-9B，接收待譯句與前後日文、術語、風格及選用的人物譯名。中文譯文可匯出，也可供下一批翻譯參照。</desc>
+  <title id="title">Ownsei 語音辨識與 S2TT 字幕翻譯</title>
+  <desc id="desc">FireRedVAD 標出語音區段。Haas JA F16 產生日文逐字稿。Ownsei-ASMR-S2TT 同時讀取待譯句音訊、逐字稿和翻譯參照資料，產生可匯出的中文字幕。</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10.5" refY="6" orient="auto"><path d="M0 0 12 6 0 12 2.5 6Z" fill="#203d52"/></marker>
     <marker id="reference" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="10" refY="5.5" orient="auto"><path d="M0 0 11 5.5 0 11Z" fill="#81518b"/></marker>
+    <marker id="audio-tip" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10.5" refY="6" orient="auto"><path d="M0 0 12 6 0 12 2.5 6Z" fill="#087767"/></marker>
     <style>
       text{font-family:'Noto Sans CJK TC','PingFang TC','Microsoft JhengHei',sans-serif;fill:#203548}
       .section{font:bold 22px 'Noto Serif CJK TC','Songti TC',serif}
@@ -25,7 +26,7 @@
     <text x="32" y="46">(a)</text><text x="32" y="342">(b)</text>
   </g>
   <g class="section">
-    <text x="71" y="46">語音辨識</text><text x="71" y="342">上下文翻譯</text>
+    <text x="71" y="46">語音辨識</text><text x="71" y="342">S2TT 字幕翻譯</text>
   </g>
 
   <!-- Side-by-side icon and caption keep the waveform clear of the input label. -->
@@ -59,9 +60,11 @@
   <text x="466" y="263" text-anchor="middle" class="label">帶時間戳的日文逐字稿</text>
 
   <rect x="270" y="358" width="392" height="121" rx="10" fill="#eadff0" stroke="#886399" stroke-width="1.8"/>
-  <text x="294" y="395" class="framework">llama.cpp</text>
+  <text x="627" y="395" text-anchor="end" class="framework">Vulkan</text>
   <rect x="293" y="408" width="346" height="53" rx="7" fill="white" stroke="#9c79a9" stroke-width="1.5"/>
-  <text x="466" y="444" text-anchor="middle" class="model">Index-Nailong-9B</text>
+  <text x="466" y="444" text-anchor="middle" class="model">Ownsei-ASMR-S2TT</text>
+  <path d="M131 227V267H322V405" fill="none" stroke="#087767" stroke-width="3" stroke-linejoin="round" marker-end="url(#audio-tip)"/>
+  <text x="157" y="257" text-anchor="start" style="font-size:15px;font-weight:600;fill:#08685b">待譯句音訊</text>
   <path class="flow" d="M466 279V405"/>
   <text x="484" y="338" class="note">待譯句與前後日文</text>
 
@@ -83,7 +86,7 @@
   <ellipse cx="466" cy="524" rx="74" ry="21" fill="#d9ecdf" stroke="#608d70" stroke-width="1.6"/>
   <text x="466" y="531" text-anchor="middle" class="label">中文譯文</text>
   <path class="ref" d="M543 524H726V435H642"/>
-  <text x="710" y="511" text-anchor="end" class="refnote">前批譯文供下批參照</text>
+  <text x="710" y="511" text-anchor="end" class="refnote">前批譯文（選用）</text>
   <path class="flow" d="M466 547V561"/>
   <text x="466" y="580" text-anchor="middle" class="label">匯出字幕</text>
 

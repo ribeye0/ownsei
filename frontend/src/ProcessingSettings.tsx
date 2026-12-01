@@ -5,6 +5,8 @@ import { AsrFilterSettings, type AsrFilterOptions } from "./AsrFilterSettings";
 import {
   TranslationSettings,
   translationDefaults,
+  speechTranslation,
+  optionsForTarget, qformersFor, qformerLabels, type QFormer,
   type TranslationOptions,
 } from "./TranslationSettings";
 import type { ManagedModel } from "./ModelManager";
@@ -14,6 +16,7 @@ export type ProcessingSettingsProps = {
   asr: string;
   onAsr: (value: string) => void;
   translation: string;
+  target: string;
   onTranslation: (value: string) => void;
   options: TranslationOptions;
   onOptions: (value: TranslationOptions) => void;
@@ -32,6 +35,7 @@ export function ProcessingSettings({
   asr,
   onAsr,
   translation,
+  target,
   onTranslation,
   options,
   onOptions,
@@ -43,9 +47,10 @@ export function ProcessingSettings({
   disabled,
   children,
 }: ProcessingSettingsProps) {
+  const installed = catalog.find(model => model.id === speechTranslation)?.qformers ?? [];
   return (
     <>
-      {mode !== "translate" && (
+      {mode !== "translate" && mode !== "speech_translate" && (
         <label>
           {ui("轉錄模型")}
           <select
@@ -67,9 +72,10 @@ export function ProcessingSettings({
         value={execution}
         onChange={onExecution}
         mode={mode}
+        speechModel={translation === speechTranslation}
         disabled={disabled}
       />
-      {mode !== "translate" && (
+      {mode !== "translate" && mode !== "speech_translate" && (
         <AsrFilterSettings
           execution={execution}
           onExecution={onExecution}
@@ -83,7 +89,7 @@ export function ProcessingSettings({
           <label>
             {ui("翻譯模型")}
             <select
-              disabled={disabled}
+              disabled={disabled || mode === "speech_translate"}
               value={translation}
               onChange={(e) => {
                 onTranslation(e.target.value);
@@ -99,12 +105,33 @@ export function ProcessingSettings({
                 ))}
             </select>
           </label>
+          {children}
+          {translation === speechTranslation && (
+            <label>
+              Q-Former
+              <select
+                disabled={disabled}
+                value={optionsForTarget(options, translation, target, installed).qformer}
+                onChange={e => onOptions({...options, qformer: e.target.value as QFormer})}
+              >
+                {qformersFor(target).filter((choice, index) => index === 0 || installed.includes(choice)).map(choice => (
+                  <option key={choice} value={choice} disabled={!installed.includes(choice)}>
+                    {ui(qformerLabels[choice])}{installed.includes(choice) ? "" : ui("（未安裝）")}
+                  </option>
+                ))}
+              </select>
+              {!installed.includes(qformersFor(target)[0]) && (
+                <small>{ui("可在模型管理下載正式版繁簡模型包。")}</small>
+              )}
+            </label>
+          )}
+          {mode === "speech_translate" && <small>{ui("FireRed VAD 依聲音切段，S2TT 直接產生中文字幕。專案術語作為聽譯提示。")}</small>}
           <TranslationSettings
+            audioOnly={mode === "speech_translate"}
             value={options}
             onChange={onOptions}
             disabled={disabled}
           />
-          {children}
         </>
       )}
     </>

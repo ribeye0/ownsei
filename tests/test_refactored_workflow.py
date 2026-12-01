@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from onsei.api import JobRequest
+from onsei.catalog import S2TT_MODEL
 from onsei.context import CONTEXT_SIZES, translation_options
 from onsei.domain import Cue, Track
 from onsei.models import ASR_MODELS, TRANSLATION_MODELS, DEFAULT_TRANSLATION
@@ -23,17 +24,20 @@ def test_all_translators_accept_the_same_context_choices(model, size):
         {"translation_options": body.translation_options.model_dump(exclude_none=True)}, model
     )
     assert options["context"] == size
-    assert options["names"] == (model != DEFAULT_TRANSLATION)
-    assert options["history"] == (model == DEFAULT_TRANSLATION)
+    assert options["names"] == (model not in ("index-nativelong-9b", "index-nativelong-9b-q5-k-m"))
+    assert options["history"] == (model in ("index-nativelong-9b", "index-nativelong-9b-q5-k-m"))
 
 
 def test_catalog_contains_only_the_inference_scope():
     assert ASR_MODELS == {"haas-ja-v1.0", "haas-ja-v1.0-f16"}
     assert TRANSLATION_MODELS == {
+        S2TT_MODEL,
+        "index-nativelong-9b-q5-k-m",
         "index-nativelong-9b",
         "index-translate-9b",
         "index-translate-ownsei-sft48-q4-k-m",
     }
+    assert DEFAULT_TRANSLATION == S2TT_MODEL
     assert JobRequest().asr == "haas-ja-v1.0-f16" and JobRequest().translation == DEFAULT_TRANSLATION
 
 
@@ -45,7 +49,7 @@ def test_removed_stages_are_not_silently_accepted(removed):
         JobRequest(**{removed: True})
 
 
-@pytest.mark.parametrize("model", sorted(TRANSLATION_MODELS))
+@pytest.mark.parametrize("model", sorted(TRANSLATION_MODELS - {S2TT_MODEL}))
 def test_adapters_keep_global_document_ids_and_explicit_terms(model):
     data = {
         "notes": "",

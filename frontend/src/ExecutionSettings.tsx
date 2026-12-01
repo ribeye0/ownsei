@@ -13,7 +13,7 @@ const defaults: ExecutionOptions = {
   vad_engine: "firered",
 };
 type Inventory = Record<
-  "speech" | "llama",
+  "speech" | "llama" | "s2tt",
   { devices: { id: string; name: string }[]; error: string | null }
 >;
 export function useExecution() {
@@ -41,11 +41,13 @@ export function ExecutionSettings({
   onChange,
   mode,
   disabled = false,
+  speechModel = false,
 }: {
   value: ExecutionOptions;
   onChange: (v: ExecutionOptions) => void;
   mode: string;
   disabled?: boolean;
+  speechModel?: boolean;
 }) {
   const [inventory, setInventory] = useState<Inventory | null>(null),
     [error, setError] = useState("");
@@ -63,7 +65,7 @@ export function ExecutionSettings({
   }, []);
   const select = (
     key: "asr_device" | "llm_device",
-    engine: "speech" | "llama",
+    engine: "speech" | "llama" | "s2tt",
     label: string,
   ) => (
     <label>
@@ -94,9 +96,9 @@ export function ExecutionSettings({
   return (
     <fieldset className="execution-settings">
       <legend>{ui("運算裝置")}</legend>
-      {mode !== "translate" && select("asr_device", "speech", "轉錄裝置（speech.cpp）")}
+      {mode !== "translate" && mode !== "speech_translate" && select("asr_device", "speech", "轉錄裝置（speech.cpp）")}
       {mode !== "transcribe" &&
-        select("llm_device", "llama", "翻譯與人物整理裝置（llama.cpp）")}
+        select("llm_device", speechModel ? "s2tt" : "llama", "翻譯與人物整理裝置（llama.cpp）")}
       {error && <p className="error">{error}</p>}
     </fieldset>
   );

@@ -9,7 +9,7 @@ import { followCue, followScrollTop } from "./transcriptFollow";
 import { useAsrFilter } from "./AsrFilterSettings";
 import { ProcessingDialog } from "./ProcessingDialog";
 import { t as ui } from "./i18n";
-import { translationDefaults } from "./TranslationSettings";
+import { defaultTranslation, translationDefaults, optionsForTarget } from "./TranslationSettings";
 import { AboutDialog } from "./AboutDialog";
 import { Modal } from "./Modal";
 import { usePreferences } from "./usePreferences";
@@ -100,7 +100,7 @@ function App() {
     [selected, setSelected] = useState<string[]>([]),
     [active, setActive] = useState("");
   const [asr, setAsr] = useState("haas-ja-v1.0-f16"),
-    [translation, setTranslation] = useState("index-nativelong-9b"),
+    [translation, setTranslation] = useState(defaultTranslation),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState(""),
@@ -110,7 +110,7 @@ function App() {
     [dialog, setDialog] = useState("");
   const [playerExpanded, setPlayerExpanded] = useState(false);
   const [translationOptions, setTranslationOptions] = useState(
-    translationDefaults("index-nativelong-9b"),
+    translationDefaults(defaultTranslation),
   );
   const [asrFilter, setAsrFilter] = useAsrFilter();
   const [execution, setExecution] = useExecution();
@@ -185,7 +185,7 @@ function App() {
   }
   const track = details?.tracks.find((t) => t.id === tid);
   const hasRunning = jobs.some((j) => liveJob(j.status));
-  const subtitlesReadOnly = jobs.some(j => liveJob(j.status) && ["transcribe", "translate", "run"].includes(j.action));
+  const subtitlesReadOnly = jobs.some(j => liveJob(j.status) && ["transcribe", "translate", "run", "speech_translate"].includes(j.action));
   const activeTranslation = translationVersions.find((v) => v.active);
   const transcriptLabel = (v?: TranscriptVersion) =>
     v
@@ -495,7 +495,7 @@ function App() {
       translation,
       track_ids: all ? null : [tid],
       cue_ids: local ? selected : null,
-      translation_options: translationOptions,
+      translation_options: optionsForTarget(translationOptions, translation, target, modelCatalog.find(m => m.id === translation)?.qformers ?? []),
       asr_filter: {
         ...asrFilter,
         enabled: asrFilter.enabled,

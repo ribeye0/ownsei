@@ -4,7 +4,7 @@ import {t as ui} from "./i18n";
 
 export type Library = {
   path: string; cache: string; default_path: string; free_bytes: number | null;
-  legacy: boolean; unavailable: boolean;
+  used_bytes?: number; legacy: boolean; unavailable: boolean;
 };
 
 export function ModelLibrary({library, used, size, busy, setBusy, onChange, onError}: {

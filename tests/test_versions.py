@@ -112,7 +112,7 @@ def test_version_api_protects_running_jobs_and_scope(store, tmp_path, monkeypatc
     job.update(status="running", pid=os.getpid())
     store.save_job(job)
     for _ in range(51):
-        done = store.new_job("translate", {})
+        done = store.new_job("translate", {"translation": "index-translate-9b"})
         done["status"] = "completed"
         store.save_job(done)
     for path, method in [
@@ -267,7 +267,8 @@ def test_retired_asr_can_translate_legacy_transcript_but_cannot_start_or_resume_
     monkeypatch.setattr(service, "start_job", lambda *_: None)
     client = TestClient(service.app, base_url="http://127.0.0.1")
     p = client.post("/api/projects", json={"title": "previous version", "path": str(store.path)}).json()["id"]
-    options = {"asr": "whisper-ja-760m", "execution": {"whisper_device": "cuda"}, "track_ids": ["t"]}
+    options = {"asr": "whisper-ja-760m", "translation": "index-translate-9b",
+               "execution": {"whisper_device": "cuda"}, "track_ids": ["t"]}
     endpoint = f"/api/projects/{p}/jobs"
     assert client.post(endpoint, json={**options, "action": "transcribe"}).status_code == 422
     response = client.post(endpoint, json={**options, "action": "translate"})

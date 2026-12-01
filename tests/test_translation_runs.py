@@ -111,7 +111,7 @@ def test_incomplete_batch_rolls_back_rows_and_revisions(store):
 def test_project_is_read_only_until_last_model_job_ends(store, status):
     from onsei.storage import ConflictError
 
-    first = store.new_job("run", {})
+    first = store.new_job("run", {"translation": "index-translate-9b"})
     second = store.new_job("transcribe", {})
     first["status"] = "completed"
     store.save_job(first)
@@ -137,7 +137,7 @@ def test_cue_api_is_read_only_for_active_model_jobs_only(store, monkeypatch, tmp
     monkeypatch.setattr(api, "project", {"busy": store, "idle": idle_project}.__getitem__)
     client = TestClient(api.app, base_url="http://127.0.0.1")
     body = {"changes": {"ja_override": "変更"}, "revision": store.cue("c0").revision}
-    job = store.new_job("translate", {})
+    job = store.new_job("translate", {"translation": "index-translate-9b"})
     assert client.patch("/api/projects/busy/cues/c0", json=body).status_code == 409
     assert client.patch("/api/projects/idle/cues/c0", json=body).status_code == 200
     job["status"] = "failed"
@@ -174,3 +174,118 @@ def test_shared_batch_provenance_survives_edit_snapshot_and_migration(store):
     store.delete_translation("t", result)
     with store.db() as db:
         assert db.execute("SELECT count(*) FROM translation_batches").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("language,custom", [("zh-Hant", None), ("zh-Hans", "保留角色迟疑的节奏。")])
+def test_speech_job_sends_pinned_release_style_and_only_matching_terms(store, monkeypatch, language, custom):
+    from onsei import audio, s2tt_job
+    from onsei.catalog import S2TT_MODEL
+    from onsei.preferences import DEFAULT_STYLES
+    from onsei.translation_pipeline import process_translation
+    from onsei.translation_policy import HONORIFICS
+    from onsei.util import digest
+
+    store.update_settings({"glossary": {"はい": "好呀", "なし": "無"}, "notes": "兩人是前後輩"})
+    monkeypatch.setattr(audio, "pcm", lambda *_: store.path / "track.wav")
+    requests = []
+
+    def worker(request):
+        requests.append(request)
+        for target in request["targets"]:
+            yield {"id": target["id"], "result": {"subtitle": "好呀", "needs_format_review": False}}
+
+    monkeypatch.setattr("onsei.s2tt_bundle.speech_devices", lambda: [{"id": "Vulkan1", "name": "Test GPU"}])
+    monkeypatch.setattr(s2tt_job, "worker_events", worker)
+    prefs = {"target_language": language}
+    if custom:
+        prefs["translation_style"] = custom
+    process_translation(store, "t", S2TT_MODEL, lambda _: None, selected=["c1"], translation_settings=prefs)
+    (request,) = requests
+    assert (custom or DEFAULT_STYLES[language]) in request["instruction"]
+    assert HONORIFICS in request["instruction"] and "兩人是前後輩" in request["instruction"]
+    assert request["device"] == "Vulkan1"
+    assert request["language"] == language
+    (target,) = request["targets"]
+    assert (target["index"], target["terms"]) == (1, {"はい": "好呀"})
+    assert store.cue("c1").provenance["translation"]["system_instruction_sha256"] == digest(
+        request["instruction"]
+    )
+
+
+def test_speech_turn_context_keeps_neighbor_names_out_of_required_terms():
+    from onsei.s2tt_data import Scene, choose_subtitle, dialogue_hint, dialogue_parts
+    from onsei.preferences import converter_for
+
+    lines = ("アキちゃんは？", "そうですけど……私は……", "そう思う。")
+    scene = Scene(lines, 1, 1, lines[1])
+    parts = dialogue_parts(scene.target)
+    assert parts == ("そうですけど……", "私は……")
+    assert dialogue_parts("私は……そう思います") is None
+    hint = dialogue_hint(scene, {"アキちゃん": "秋醬"}, parts)
+    assert lines[0] in hint and lines[2] in hint and "秋醬" in hint
+    result = choose_subtitle(
+        [("audio", {"prediction": "是這樣沒錯…… —— 我……", "stop": "eos"})],
+        terms={}, converter=converter_for({"target_language":"zh-Hant"}),
+    )
+    assert result["subtitle"] and "missing_glossary" not in result
+
+
+def test_speech_attribution_checks_only_ambiguous_roles():
+    from onsei.s2tt_data import Scene, attribution_risk, dialogue_parts
+
+    lines = ("二人で相談した。", "先生、山田先輩には伝えてない。", "そうだったの？")
+    scene = Scene(lines, 1, 1, lines[1])
+    terms = {"山田先輩": "山田學姊"}
+    assert attribution_risk(scene, "老師，我還沒告訴山田學姊。", terms, {})
+    assert not attribution_risk(scene, "老師還沒告訴山田學姊。", terms, {})
+    named = Scene(("山田先輩は？",), 0, 0, "山田先輩は？")
+    assert not attribution_risk(named, "山田學姊呢？", terms, {})
+    assert dialogue_parts("じゃあね……あー、田中先輩……ん？") == ("じゃあね……", "あー、田中先輩……", "ん？")
+
+
+def test_qformer_language_defaults_and_saved_jobs(store, monkeypatch, tmp_path):
+    from onsei.catalog import S2TT_MODEL
+    from onsei.runner import resume_job
+
+    monkeypatch.setattr("onsei.s2tt_bundle.speech_devices", lambda: [{"id": "Vulkan1", "name": "Test GPU"}])
+    monkeypatch.setattr("onsei.models.model_dir", lambda model: tmp_path)
+    opts = {"translation": S2TT_MODEL, "track_ids": ["t"]}
+    for target, default in (("zh-Hant", "hant-a"), ("zh-Hans", "hans-300")):
+        settings = {**opts, "translation_settings": {"target_language": target}}
+        if target == "zh-Hans":
+            with pytest.raises(ValueError, match="模型包"):
+                store.new_job("translate", settings)
+            (tmp_path / "qformer-hans-300.safetensors").touch()
+        job = store.new_job("translate", settings)
+        assert job["options"]["translation_options"]["qformer"] == default
+        job["options"]["translation_options"].pop("qformer")
+        job["status"] = "failed"
+        assert "qformer" not in resume_job(store, job)["options"]["translation_options"]
+    for choice in ("hant-600", "hant-v2-350"):
+        (tmp_path / f"qformer-{choice}.safetensors").touch()
+        opts["translation_options"] = {"qformer": choice}
+        assert store.new_job("translate", opts)["options"]["translation_options"]["qformer"] == choice
+    with pytest.raises(ValueError, match="目標語言"):
+        store.new_job("translate", {**opts, "translation_settings": {"target_language": "zh-Hans"}})
+
+    opts["translation_options"] = {"qformer": "hans-v2-579"}
+    hans = {**opts, "translation_settings": {"target_language": "zh-Hans"}}
+    with pytest.raises(ValueError, match="模型包"):
+        store.new_job("translate", hans)
+    (tmp_path / "qformer-hans-v2-579.safetensors").touch()
+    job = store.new_job("translate", hans)
+    assert job["options"]["translation_options"]["qformer"] == "hans-v2-579"
+    with pytest.raises(ValueError, match="目標語言"):
+        store.new_job("translate", opts)
+
+
+def test_published_s2tt_adapters_are_language_defaults(store, monkeypatch, tmp_path):
+    from onsei.catalog import S2TT_MODEL, S2TT_DEFAULT_QFORMER
+
+    monkeypatch.setattr("onsei.s2tt_bundle.speech_devices", lambda: [{"id": "Vulkan1", "name": "Test GPU"}])
+    monkeypatch.setattr("onsei.models.model_dir", lambda model: tmp_path)
+    for target, adapter in S2TT_DEFAULT_QFORMER.items():
+        (tmp_path / f"qformer-{adapter}.safetensors").touch()
+        job = store.new_job("translate", {"track_ids": ["t"], "translation_settings": {"target_language": target}})
+        assert job["options"]["translation"] == S2TT_MODEL
+        assert job["options"]["translation_options"]["qformer"] == adapter

@@ -8,7 +8,32 @@ permissions:
   contents: write
 
 jobs:
+  windows-s2tt:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: "0.13.0"
+          python-version: "3.12"
+      - name: Build and import Q5 Vulkan extension
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          uv sync --locked --no-dev --group s2tt-build --python 3.12 || exit /b 1
+          .venv\Scripts\python scripts\setup_engines.py --engine llama --backend vulkan || exit /b 1
+          .venv\Scripts\python scripts\build_s2tt_vulkan.py --output bin\llama || exit /b 1
+          .venv\Scripts\python -c "from onsei.backend import binary; import os,sys; h=os.add_dll_directory(str(binary('llama').parent)); sys.path.insert(0,'bin/llama'); from _ownsei_vulkan import Acoustics, Decoder"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-s2tt
+          path: bin/llama/_ownsei_vulkan*.pyd
+          if-no-files-found: error
+
   publish:
+    needs: windows-s2tt
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -22,12 +47,16 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-s2tt
+          path: ${{ runner.temp }}/windows-s2tt
       - name: Build source and Vulkan packages
         run: |
-          uv sync --locked --no-dev --python 3.12
+          uv sync --locked --no-dev --group s2tt-build --python 3.12
           version=$(.venv/bin/python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           test "$GITHUB_REF_NAME" = "v$version"
-          .venv/bin/python scripts/package_release.py --output artifacts/release/build
+          .venv/bin/python scripts/package_release.py --s2tt-windows "$RUNNER_TEMP/windows-s2tt/_ownsei_vulkan.cp312-win_amd64.pyd" --output artifacts/release/build
           cd artifacts/release/build
           sha256sum --check SHA256SUMS
       - name: Publish verified packages
@@ -36,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
-          Ownsei 在本機使用 Haas JA 與 Index-NativeLong 製作日語音聲字幕。
+          Ownsei 在本機使用 Haas JA 與 Ownsei-ASMR-S2TT 製作日語音聲字幕。
 
           | 平台 | 下載與啟動 |
           | --- | --- |

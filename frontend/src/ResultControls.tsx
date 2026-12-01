@@ -1,3 +1,4 @@
+import {translationVariant} from "./TranslationSettings";
 import { Icon } from "./Icon";
 import { t as ui } from "./i18n";
 import type { Track, TranscriptVersion, TranslationVersion } from "./types";
@@ -95,7 +96,7 @@ export function ResultControls({
             {translations.map((v) => (
               <option key={v.id} value={v.id}>
                 {models[v.model] || v.model} ·{" "}
-                {v.target_language === "zh-Hans" ? ui("简体") : ui("繁體")} ·{" "}
+                {translationVariant(v)} ·{" "}
                 {v.stage === "review"
                   ? ui("審校稿")
                   : v.scope === "selected"

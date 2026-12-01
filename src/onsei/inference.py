@@ -1,5 +1,5 @@
 from __future__ import annotations
-from onsei.context import NATIVE_LONG, fit_context
+from onsei.context import NATIVE_LONG_MODELS, fit_context
 from onsei import backend
 
 import json
@@ -350,7 +350,7 @@ class Llama:
         return "restarted"
 
     def _warm_document(self, data, context, rendered):
-        if self.model != NATIVE_LONG or not data.get("reuse_document_prefix") or context["scope"] != "track":
+        if self.model not in NATIVE_LONG_MODELS or not data.get("reuse_document_prefix") or context["scope"] != "track":
             return
         language = translation_preferences(data)["target_language"]
         key = (context["source_sha256"], language)

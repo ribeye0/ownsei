@@ -1,6 +1,9 @@
 """Bounded document context for the optional NativeLong subtitle adapter."""
 
+from onsei.catalog import NAILONG_Q5, S2TT_MODEL
+
 NATIVE_LONG = "index-nativelong-9b"
+NATIVE_LONG_MODELS = frozenset((NATIVE_LONG, NAILONG_Q5))
 CONTEXT_SIZES = (8192, 16384, 32768, 65536, 98304, 131072, 262144)
 DOCUMENT_CONFIG = {
     "context": 65536,
@@ -26,13 +29,22 @@ def translation_options(settings=None, model=NATIVE_LONG):
     if not isinstance(value, dict):
         raise ValueError("Invalid translation settings")
     result = {
-        "context": DOCUMENT_CONFIG["context"] if model == NATIVE_LONG else 8192,
-        "names": model != NATIVE_LONG,
-        "history": model == NATIVE_LONG,
+        "context": DOCUMENT_CONFIG["context"] if model in NATIVE_LONG_MODELS else (262144 if model == S2TT_MODEL else 8192),
+        "names": model not in NATIVE_LONG_MODELS,
+        "history": model in NATIVE_LONG_MODELS,
         **value,
     }
+    # Preserve the exact configuration of saved jobs made before bridge selection.
+    if model == S2TT_MODEL and "qformer" in result:
+        from onsei.s2tt_bundle import QFORMER_HASHES
+
+        if result["qformer"] not in ("hant-a", *QFORMER_HASHES):
+            raise ValueError("不支援的 Q-Former")
+        allowed = {"context", "names", "history", "qformer"}
+    else:
+        allowed = {"context", "names", "history"}
     if (
-        set(result) != {"context", "names", "history"}
+        set(result) != allowed
         or type(result["context"]) is not int
         or result["context"] not in CONTEXT_SIZES
         or type(result["names"]) is not bool

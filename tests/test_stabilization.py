@@ -256,7 +256,7 @@ def test_reused_pid_is_not_a_live_job_and_cannot_receive_signal(result, monkeypa
     from onsei.processes import process_identity
 
     store, _, _ = result
-    job = store.new_job("translate", {})
+    job = store.new_job("translate", {"translation": "index-translate-9b"})
     job.update(
         status="running", pid=os.getpid(), process_identity=process_identity(os.getpid()) + "different"
     )
@@ -271,7 +271,7 @@ def test_reused_pid_is_not_a_live_job_and_cannot_receive_signal(result, monkeypa
 
 def test_worker_cannot_undo_cancel_request(result):
     store, _, _ = result
-    old = store.new_job("translate", {})
+    old = store.new_job("translate", {"translation": "index-translate-9b"})
     current = dict(old, status="cancelling", cancel_requested_at=time.time())
     store.save_job(current)
     old.update(status="running")
@@ -306,7 +306,7 @@ def test_resume_export_failure_skips_translation_but_not_changed_input(result, t
         raise ValueError("export blocked")
 
     monkeypatch.setattr(exports, "export_track", fail)
-    job = store.new_job("translate", {"track_ids": [track.id]})
+    job = store.new_job("translate", {"translation": "index-translate-9b", "track_ids": [track.id]})
     runner.run_job(store, job["id"])
     failed = store.job(job["id"])
     assert failed["status"] == "partial" and failed["failed_stage"] == "export"

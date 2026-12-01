@@ -68,6 +68,11 @@ def test_model_route_returns_actionable_storage_error(local, monkeypatch):
 def test_valid_existing_models_and_runtimes_need_no_download_space(local, monkeypatch):
     free_space(monkeypatch, 0)
     monkeypatch.setattr(models, "check_manifest", lambda *a, **k: True)
+    directory = models.model_dir(models.S2TT_MODEL)
+    directory.mkdir(parents=True)
+    monkeypatch.setattr(models, "S2TT_HUB_SIZES", dict.fromkeys(models.S2TT_HUB_SIZES, 1))
+    for filename in models.S2TT_HUB_SIZES:
+        (directory / filename).write_bytes(b"x")
     models.check_prepare_space(manager.BASIC)
 
 

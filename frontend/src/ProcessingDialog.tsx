@@ -2,7 +2,7 @@ import { type ExecutionOptions } from "./ExecutionSettings";
 import { type AsrFilterOptions } from "./AsrFilterSettings";
 import { t as ui } from "./i18n";
 import { Modal } from "./Modal";
-import type { TranslationOptions } from "./TranslationSettings";
+import { directOptions, optionsForTarget, speechTranslation, type TranslationOptions } from "./TranslationSettings";
 import { ProcessingSettings } from "./ProcessingSettings";
 import { missingProcessingModels } from "./processingOptions";
 import type { ManagedModel } from "./ModelManager";
@@ -61,6 +61,7 @@ export function ProcessingDialog({
     translation,
     execution,
     asrFilter,
+    optionsForTarget(options, translation, target, catalog.find(m => m.id === translation)?.qformers ?? []).qformer,
   );
   return (
     <Modal
@@ -77,6 +78,8 @@ export function ProcessingDialog({
         <legend>{ui("處理方式")}</legend>
         {[
           ["run", ui("轉錄並翻譯")],
+          ...(catalog.some(m => m.id === speechTranslation && m.audio_only_available)
+            ? [["speech_translate", ui("S2TT 語音直譯（免轉錄）")]] : []),
           ["transcribe", ui("只轉錄")],
           ["translate", ui("只翻譯")],
         ].map(([value, label]) => (
@@ -87,13 +90,20 @@ export function ProcessingDialog({
               value={value}
               checked={mode === value}
               disabled={busy || (value === "translate" && !hasTranscript)}
-              onChange={() => onMode(value)}
+              onChange={() => {
+                if (value === "speech_translate") {
+                  onTranslation(speechTranslation);
+                  onOptions(directOptions(options, catalog.find(m => m.id === speechTranslation)?.qformers ?? [], target));
+                }
+                onMode(value);
+              }}
             />
             {label}
           </label>
         ))}
       </fieldset>
       <ProcessingSettings
+        target={target}
         mode={mode}
         asr={asr}
         onAsr={onAsr}
@@ -125,11 +135,11 @@ export function ProcessingDialog({
           </button>
         </div>
       </ProcessingSettings>
-      <p>
+      {mode !== "speech_translate" && <p>
         {mode === "translate"
           ? ui("使用目前選取的日文逐字稿，另存一份翻譯結果。")
           : ui("建立新的逐字稿，保留現有結果與人工校訂。")}
-      </p>
+      </p>}
       {needed.length > 0 && (
         <p className="error">
           {ui("請先到模型管理下載：")}

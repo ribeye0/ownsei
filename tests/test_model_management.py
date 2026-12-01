@@ -424,3 +424,29 @@ def test_ncnn_model_repair_reuses_good_files_and_rejects_corrupt_download(local,
     models.prepare("firered-vad")
     assert len(visited) == 2 and all(url.endswith("/" + damaged.name) for url in visited)
     assert models.check_manifest("firered-vad") and set(HASHES) == set(models.required_files("firered-vad"))
+
+
+
+def test_basic_pack_waits_for_haas_before_preparing_s2tt(local, monkeypatch):
+    from unittest.mock import Mock
+
+    assert manager.BASIC == [models.DEFAULT_ASR, "firered-vad", models.S2TT_MODEL]
+    monkeypatch.setattr(manager.subprocess, "Popen", Mock(return_value=Mock(pid=123)))
+    states = manager.start_download(manager.BASIC)
+    speech = next(state for state in states if state["model"] == models.S2TT_MODEL)
+    assert speech["wait_for_haas"]
+    events = []
+    asr = iter(["running", "completed"])
+
+    def read_haas(name):
+        assert name == models.DEFAULT_ASR
+        state = next(asr)
+        events.append(state)
+        return {"status": state}
+
+    monkeypatch.setattr(manager, "read_job", read_haas)
+    monkeypatch.setattr(manager.time, "sleep", lambda _: None)
+    monkeypatch.setattr(manager, "installed", lambda _: True)
+    monkeypatch.setattr(models, "prepare", lambda name, progress: events.append(name))
+    manager.worker(models.S2TT_MODEL, speech["id"])
+    assert events == ["running", "completed", models.S2TT_MODEL]

@@ -1,7 +1,7 @@
 import { type ExecutionOptions } from "./ExecutionSettings";
 import { type AsrFilterOptions } from "./AsrFilterSettings";
 import { t as ui } from "./i18n";
-import type { TranslationOptions } from "./TranslationSettings";
+import { directOptions, optionsForTarget, speechTranslation, type TranslationOptions } from "./TranslationSettings";
 import { ProcessingSettings } from "./ProcessingSettings";
 import { missingProcessingModels } from "./processingOptions";
 import type { ManagedModel } from "./ModelManager";
@@ -103,6 +103,7 @@ export function BatchDialog({
     mt,
     execution,
     asrFilter,
+    optionsForTarget(native, mt, prefs.target_language, catalog.find(m => m.id === mt)?.qformers ?? []).qformer,
   );
   const eligible = tracks.filter((t) => mode !== "translate" || sources[t.id]);
   const selected = ids.filter((id) => eligible.some((t) => t.id === id));
@@ -117,10 +118,10 @@ export function BatchDialog({
         asr: asrModel,
         translation: mt,
         continue_on_error: true,
-        fresh_asr: mode !== "translate",
+        fresh_asr: mode === "run" || mode === "transcribe",
         target_language: prefs.target_language,
         translation_style: prefs.translation_style,
-        translation_options: native,
+        translation_options: optionsForTarget(native, mt, prefs.target_language, catalog.find(m => m.id === mt)?.qformers ?? []),
         execution,
         asr_filter: {
           ...asrFilter,
@@ -154,10 +155,18 @@ export function BatchDialog({
         <select
           disabled={busy}
           value={mode}
-          onChange={(e) => setMode(e.target.value)}
+          onChange={(e) => {
+            if (e.target.value === "speech_translate") {
+              setMt(speechTranslation);
+              setNative(directOptions(native, catalog.find(m => m.id === speechTranslation)?.qformers ?? [], prefs.target_language));
+            }
+            setMode(e.target.value);
+          }}
         >
           <option value="run">{ui("轉錄＋翻譯（建立新結果）")}</option>
           <option value="transcribe">{ui("只轉錄（建立新逐字稿）")}</option>
+          {catalog.some(m => m.id === speechTranslation && m.audio_only_available) &&
+            <option value="speech_translate">{ui("S2TT 語音直譯（免轉錄）")}</option>}
           <option value="translate">{ui("只翻譯（使用既有轉錄）")}</option>
         </select>
       </label>
@@ -223,6 +232,7 @@ export function BatchDialog({
         ))}
       </div>
       <ProcessingSettings
+        target={prefs.target_language}
         mode={mode}
         asr={asrModel}
         onAsr={setAsr}

@@ -242,7 +242,7 @@ class Store(VersionStore):
             raise ValueError("Unsupported cue fields")
         with self.db(write=True) as db:
             if db.execute(
-                """SELECT 1 FROM jobs WHERE json_extract(payload,'$.action') IN ('transcribe','translate','run')
+                """SELECT 1 FROM jobs WHERE json_extract(payload,'$.action') IN ('transcribe','translate','run','speech_translate')
                    AND json_extract(payload,'$.status') IN ('queued','waiting','running','cancelling') LIMIT 1"""
             ).fetchone():
                 raise ConflictError("專案處理中，字幕暫時唯讀。所有轉錄與翻譯任務結束後即可校訂。")
@@ -312,17 +312,37 @@ class Store(VersionStore):
             )
             return read_cue(after.model_dump_json())
 
-    def new_job(self, action: str, options: dict) -> dict:
+    def new_job(self, action: str, options: dict, *, resuming=False) -> dict:
         from copy import deepcopy
 
         options = deepcopy(options)
-        if action in ("run", "translate"):
+        if action in ("run", "translate", "speech_translate"):
+            from onsei.catalog import DEFAULT_TRANSLATION, NAILONG_Q5, S2TT_MODEL, S2TT_DEFAULT_QFORMER
             from onsei.context import translation_options
+
+            options.setdefault("translation", NAILONG_Q5 if resuming else DEFAULT_TRANSLATION)
+            if action == "speech_translate":
+                from onsei.s2tt_bundle import require_audio_only
+
+                require_audio_only()
+                if options.get("translation") != S2TT_MODEL or options.get("cue_ids"):
+                    raise ValueError("語音直譯需要 S2TT 模型及整條音軌")
+                options.setdefault("segment_generation", uuid.uuid4().hex)
+            if options.get("translation") == S2TT_MODEL:
+                from onsei.backend import normalize_execution
+
+                execution = normalize_execution(options.get("execution"))
+                if action == "speech_translate":
+                    execution["vad_engine"] = "firered"
+                from onsei.s2tt_bundle import speech_device
+                options["execution"] = {**execution, "llm_device": speech_device(execution["llm_device"])}
 
             options["translation_options"] = translation_options(
                 {"translation_options": options.get("translation_options") or {}},
-                options.get("translation", "index-nativelong-9b"),
+                options["translation"],
             )
+            if action == "speech_translate":
+                options["translation_options"]["names"] = False
         from onsei.preferences import translation_preferences, pin_translation_settings, updated_preferences
 
         if options.get("track_ids") == []:
@@ -330,8 +350,26 @@ class Store(VersionStore):
         project_settings = self.settings()
         overrides = options.get("translation_settings", {})
         settings = {**project_settings, **updated_preferences(project_settings, overrides), **overrides}
-        if action in ("run", "translate"):
+        if action in ("run", "translate", "speech_translate"):
             from onsei.terminology import normalize_entries, enabled_terms
+
+            if options.get("translation") == S2TT_MODEL and (not resuming or "qformer" in options["translation_options"]):
+                from onsei.models import model_dir
+                from onsei.s2tt_bundle import qformer_weights
+
+                simplified = settings.get("target_language") == "zh-Hans"
+                directory = model_dir(S2TT_MODEL)
+                choice = options["translation_options"].get("qformer")
+                if choice is None:
+                    choice = S2TT_DEFAULT_QFORMER["zh-Hans" if simplified else "zh-Hant"]
+                    if not (directory / f"qformer-{choice}.safetensors").is_file():
+                        legacy = "hans-300" if simplified else "hant-a"
+                        if not simplified or (directory / "qformer-hans-300.safetensors").is_file():
+                            choice = legacy
+                    options["translation_options"]["qformer"] = choice
+                if choice.startswith("hans-") != simplified:
+                    raise ValueError("Q-Former 與目標語言不符")
+                qformer_weights(directory, choice, verify=False)
 
             entries = normalize_entries(
                 project_settings.get("glossary_entries", project_settings.get("glossary", {}))
@@ -346,7 +384,7 @@ class Store(VersionStore):
             )
         options["translation_settings"] = (
             pin_translation_settings(settings)
-            if action in ("run", "translate")
+            if action in ("run", "translate", "speech_translate")
             else translation_preferences(settings)
         )
         if action in ("run", "transcribe") and options.get("fresh_asr"):

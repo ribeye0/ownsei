@@ -12,7 +12,7 @@ const bounded = (value: number) =>
 /** Each stage spans all selected tracks. Read legacy weighted counters only as a fallback. */
 export function stageProgress(job: Job) {
   const names =
-    job.action === "run"
+    job.action === "speech_translate" ? ["segment", "translate"] : job.action === "run"
       ? ["transcribe", "translate"]
       : ["transcribe", "translate", "export"].includes(job.action)
         ? [job.action]
@@ -30,7 +30,7 @@ export function stageProgress(job: Job) {
     job.tracks?.[(job.track_number || 1) - 1]?.id ||
     (ids.length === 1 ? ids[0] : "");
   const weights: Record<string, number> =
-    job.action === "run"
+    job.action === "speech_translate" ? {segment:0.05, translate:0.9, export:0.05} : job.action === "run"
       ? { transcribe: 0.55, translate: 0.4, export: 0.05 }
       : job.action === "export"
         ? { export: 1 }

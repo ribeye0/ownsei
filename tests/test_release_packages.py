@@ -60,6 +60,10 @@ def test_platform_package_contains_ui_engines_and_matching_manifest(tmp_path, mo
 
     monkeypatch.setattr(packaging, "install_engine", install)
     monkeypatch.setattr(packaging.subprocess, "check_output", lambda *a, **k: "a" * 40)
+    def native(root, directory, platform, prebuilt):
+        extension = "_ownsei_vulkan.cp312-win_amd64.pyd" if platform == "windows" else "_ownsei_vulkan.cpython-312-x86_64-linux-gnu.so"
+        (directory / "bin/llama" / extension).write_bytes(b"native fixture")
+    monkeypatch.setattr(packaging, "include_s2tt", native)
     output = tmp_path / "output"
     result = packaging.build_release(source, output, target, tmp_path / "cache", tmp_path)
     archive = output / result["file"]
@@ -91,6 +95,7 @@ def test_platform_package_contains_ui_engines_and_matching_manifest(tmp_path, mo
     )
     assert any("NVIDIA-CUDA-EULA" in n for n in names) == target.endswith("cuda")
     contents = set(manifest["files"])
+    assert any("_ownsei_vulkan." in n for n in contents) == target.endswith("vulkan")
     assert {"scripts/launch.py", "scripts/install_state.py", "scripts/uninstall.py"} <= contents
     assert not any("whisper" in name for name in contents)
     if target.startswith("linux"):

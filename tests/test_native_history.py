@@ -171,7 +171,7 @@ def test_edit_during_generation_is_read_only_and_next_batch_uses_generated_histo
 
     from onsei.storage import ConflictError
 
-    store.new_job("translate", {"track_ids": ["t"]})
+    store.new_job("translate", {"translation": NATIVE_LONG, "track_ids": ["t"]})
 
     class EditingEngine(Engine):
         def generate(self, data):

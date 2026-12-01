@@ -63,6 +63,7 @@ def model_library_open():
 
 class ModelDownloads(BaseModel):
     models: list[str]
+    s2tt_pack: str | None = None
 
 
 @router.post("/api/models/download")
@@ -71,6 +72,8 @@ def model_download(body: ModelDownloads):
     from onsei.diskspace import InsufficientSpace
 
     try:
+        if body.s2tt_pack is not None:
+            return start_download(body.models, s2tt_pack=body.s2tt_pack)
         return start_download(body.models)
     except InsufficientSpace as error:
         raise HTTPException(507, str(error)) from error

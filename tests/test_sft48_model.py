@@ -44,6 +44,7 @@ def test_downloads_only_published_q4_and_card_without_base_or_adapter(local):
     assert models.check_manifest(NAME)
     assert not models.model_dir("index-translate-9b").exists()
     row = next(m for m in modelmanager.catalog()["models"] if m["id"] == NAME)
+    assert row["name"] == "Index Translate ASMR 9B"
     assert row["ready"] and not row.get("local") and not row["dependencies"]
     assert row["repo"] == REPO and row["url"] == f"https://huggingface.co/{REPO}/tree/{REVISION}"
     assert decoding_profile(NAME).speculative == "none"

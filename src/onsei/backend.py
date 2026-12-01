@@ -122,4 +122,9 @@ def inventory():
             result[engine] = {"devices": devices(engine), "error": None}
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             result[engine] = {"devices": [{"id": "CPU", "name": "CPU"}], "error": str(error)}
+    from onsei.s2tt_bundle import speech_devices
+    try:
+        result["s2tt"] = {"devices": speech_devices(), "error": None}
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        result["s2tt"] = {"devices": [], "error": str(error)}
     return {**result, "defaults": DEFAULTS}

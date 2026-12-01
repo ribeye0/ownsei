@@ -320,3 +320,29 @@ def test_windows_engine_paths_use_exe_and_path_not_ld_library_path(tmp_path, mon
     assert backend.binary("llama") == p
     assert env["PATH"] == f"{p.parent};{backend.sys.base_prefix};{library.parent};existing-path"
     assert env.get("LD_LIBRARY_PATH") == backend.os.environ.get("LD_LIBRARY_PATH")
+
+
+def test_s2tt_auto_prefers_vulkan_and_keeps_explicit_device(monkeypatch):
+    from onsei import s2tt_bundle
+    from onsei.catalog import S2TT_MODEL
+    from onsei.translation_config import model_config
+
+    monkeypatch.setattr(s2tt_bundle, "vulkan_ready", lambda: True)
+    monkeypatch.setattr(s2tt_bundle, "cuda_ready", lambda: True)
+    monkeypatch.setattr(
+        backend,
+        "devices",
+        lambda _: [
+            {"id": "Vulkan0", "name": "AMD"},
+            {"id": "Vulkan1", "name": "NVIDIA"},
+            {"id": "CPU", "name": "CPU"},
+        ],
+    )
+    assert s2tt_bundle.speech_device("auto") == "Vulkan0"
+    assert s2tt_bundle.speech_device("Vulkan1") == "Vulkan1"
+    with backend.execution_scope({"llm_device": "Vulkan1"}):
+        assert model_config(S2TT_MODEL)["backend"] == "Vulkan1"
+    with pytest.raises(ValueError, match="S2TT"):
+        s2tt_bundle.speech_device("CPU")
+    monkeypatch.setattr(s2tt_bundle, "vulkan_ready", lambda: False)
+    assert s2tt_bundle.speech_device("auto") == "CUDA0"

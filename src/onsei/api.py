@@ -304,7 +304,7 @@ def update_global_preferences(body: GlobalPreferencesRequest):
 
 class NativePickerRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["file", "directory"]
+    kind: Literal["file", "directory", "model"]
     initial: str = Field(default="", max_length=4096)
 
 
@@ -599,6 +599,7 @@ class TranslationOptionsRequest(BaseModel):
     context: Literal[8192, 16384, 32768, 65536, 98304, 131072, 262144] | None = None
     names: bool | None = None
     history: bool | None = None
+    qformer: Literal["hant-a", "hant-600", "hant-v2-350", "hans-300", "hans-v2-579"] | None = None
 
 
 class JobRequest(BaseModel):
@@ -622,7 +623,7 @@ class JobRequest(BaseModel):
 
 @app.post("/api/projects/{p}/jobs")
 def new_job(p: str, body: JobRequest):
-    if body.action not in ("run", "transcribe", "translate", "export"):
+    if body.action not in ("run", "transcribe", "translate", "speech_translate", "export"):
         raise HTTPException(422, "Unknown action")
     if (
         body.action in ("run", "transcribe") and body.asr not in ASR_MODELS
@@ -665,7 +666,7 @@ def new_job(p: str, body: JobRequest):
                 {**s.settings(), **updated_preferences(s.settings(), overrides)},
                 load_global()["glossary_entries"],
             )
-            if body.action in ("run", "translate")
+            if body.action in ("run", "translate", "speech_translate")
             else translation_preferences(s.settings())
         )
         if body.transcript_versions is None:
