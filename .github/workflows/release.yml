@@ -65,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
-          Ownsei 在本機使用 Haas JA 與 Ownsei-ASMR-S2TT 製作日語音聲字幕。
+          Ownsei 預設使用 Haas JA 轉錄日語音聲，再由 Index-Nailong 9B Q5_K_M 翻譯成中文字幕。Ownsei-ASMR-S2TT 可在翻譯模型選單中選用。
 
           | 平台 | 下載與啟動 |
           | --- | --- |

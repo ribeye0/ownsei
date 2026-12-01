@@ -427,12 +427,15 @@ def test_ncnn_model_repair_reuses_good_files_and_rejects_corrupt_download(local,
 
 
 
-def test_basic_pack_waits_for_haas_before_preparing_s2tt(local, monkeypatch):
+def test_basic_pack_uses_nailong():
+    assert manager.BASIC == [models.DEFAULT_ASR, "firered-vad", models.NAILONG_Q5]
+
+
+def test_optional_s2tt_waits_for_haas_when_requested_together(local, monkeypatch):
     from unittest.mock import Mock
 
-    assert manager.BASIC == [models.DEFAULT_ASR, "firered-vad", models.S2TT_MODEL]
     monkeypatch.setattr(manager.subprocess, "Popen", Mock(return_value=Mock(pid=123)))
-    states = manager.start_download(manager.BASIC)
+    states = manager.start_download([models.DEFAULT_ASR, models.S2TT_MODEL])
     speech = next(state for state in states if state["model"] == models.S2TT_MODEL)
     assert speech["wait_for_haas"]
     events = []

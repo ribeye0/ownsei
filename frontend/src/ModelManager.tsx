@@ -73,7 +73,7 @@ export function ModelManager({onClose,onChanged}:{onClose:()=>void;onChanged:()=
     }
     return <Modal title={ui("模型管理與環境檢查")} onClose={onClose} busy={busy} className="model-manager">
       {library && <ModelLibrary library={library} used={library.used_bytes ?? models.reduce((total,m)=>total+m.bytes,0)} size={size} busy={busy} setBusy={setBusy} onChange={value=>{setLibrary(value);setSelected([]);onChanged();}} onError={setError}/>}
-      <p>{ui("基本組合包含 FireRedVAD、Haas JA F16 和預設翻譯模型 Ownsei-ASMR-S2TT，可直接製作繁體或簡體字幕。")}</p>
+      <p>{ui("基本組合包含 FireRedVAD、Haas JA F16 和預設翻譯模型 Index NativeLong 9B Q5_K_M，可直接製作繁體或簡體字幕。")}</p>
       <div className="manager-actions"><button disabled={busy||!basic.length} onClick={()=>void download(basic)}>{ui("準備基本組合")}</button>
         <button disabled={busy||!selected.length} onClick={()=>void download(selected)}>{ui("準備勾選的模型")}</button></div>
       <small>{ui("下載、環境安裝與校驗分開顯示。關閉視窗會繼續；取消或中斷後可重試續傳。下載不佔用 GPU，安裝共用環境會等待處理任務。大小與顯存僅供估算。")}</small>

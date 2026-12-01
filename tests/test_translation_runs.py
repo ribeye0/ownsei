@@ -286,6 +286,6 @@ def test_published_s2tt_adapters_are_language_defaults(store, monkeypatch, tmp_p
     monkeypatch.setattr("onsei.models.model_dir", lambda model: tmp_path)
     for target, adapter in S2TT_DEFAULT_QFORMER.items():
         (tmp_path / f"qformer-{adapter}.safetensors").touch()
-        job = store.new_job("translate", {"track_ids": ["t"], "translation_settings": {"target_language": target}})
+        job = store.new_job("translate", {"track_ids": ["t"], "translation": S2TT_MODEL, "translation_settings": {"target_language": target}})
         assert job["options"]["translation"] == S2TT_MODEL
         assert job["options"]["translation_options"]["qformer"] == adapter

@@ -28,7 +28,7 @@ export function translationVariant(version: {model: string; target_language?: st
 }
 export const contextSizes = [8192,16384,32768,65536,98304,131072,262144];
 export const speechTranslation = "ownsei-s2tt-nailong-9b-a-q5-k-m";
-export const defaultTranslation = speechTranslation;
+export const defaultTranslation = "index-nativelong-9b-q5-k-m";
 export function translationDefaults(model: string): TranslationOptions {
   if (model === speechTranslation) return {context:262144,names:true,history:false};
   return (model === "index-nativelong-9b-q5-k-m" || model === "index-nativelong-9b") ? {context:65536,names:false,history:true} : {context:8192,names:true,history:false};

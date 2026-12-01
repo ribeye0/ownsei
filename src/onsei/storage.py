@@ -317,10 +317,10 @@ class Store(VersionStore):
 
         options = deepcopy(options)
         if action in ("run", "translate", "speech_translate"):
-            from onsei.catalog import DEFAULT_TRANSLATION, NAILONG_Q5, S2TT_MODEL, S2TT_DEFAULT_QFORMER
+            from onsei.catalog import DEFAULT_TRANSLATION, S2TT_MODEL, S2TT_DEFAULT_QFORMER
             from onsei.context import translation_options
 
-            options.setdefault("translation", NAILONG_Q5 if resuming else DEFAULT_TRANSLATION)
+            options.setdefault("translation", S2TT_MODEL if action == "speech_translate" else DEFAULT_TRANSLATION)
             if action == "speech_translate":
                 from onsei.s2tt_bundle import require_audio_only
 

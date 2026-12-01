@@ -630,6 +630,8 @@ def new_job(p: str, body: JobRequest):
     ) or body.translation not in TRANSLATION_MODELS:
         raise HTTPException(422, "Unknown model")
     options = body.model_dump(exclude={"action"})
+    if body.action == "speech_translate" and "translation" not in body.model_fields_set:
+        options.pop("translation")
     from onsei.backend import normalize_execution
 
     try:

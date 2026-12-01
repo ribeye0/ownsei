@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="744" height="588" viewBox="0 0 744 588" role="img" aria-labelledby="title desc" xml:lang="en">
-  <title id="title">Ownsei speech recognition and S2TT subtitle translation</title>
-  <desc id="desc">FireRedVAD identifies speech segments. Haas JA F16 produces a Japanese transcript. Ownsei-ASMR-S2TT uses the current audio segment, transcript and translation context to generate Chinese subtitles.</desc>
+  <title id="title">Ownsei speech recognition and translation pipeline</title>
+  <desc id="desc">FireRedVAD detects speech in Japanese audio. Haas JA F16 runs in speech.cpp and produces a timestamped Japanese transcript. Index-Nailong-9B runs in llama.cpp and translates each batch using surrounding Japanese dialogue, glossary entries, style guidelines and optional character name memory. Chinese translations can be exported as subtitles or used as context for the next batch.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10.5" refY="6" orient="auto"><path d="M0 0 12 6 0 12 2.5 6Z" fill="#203d52"/></marker>
     <marker id="reference" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="10" refY="5.5" orient="auto"><path d="M0 0 11 5.5 0 11Z" fill="#81518b"/></marker>
-    <marker id="audio-tip" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10.5" refY="6" orient="auto"><path d="M0 0 12 6 0 12 2.5 6Z" fill="#087767"/></marker>
     <style>
       text{font-family:'Noto Sans',Arial,'Noto Sans CJK JP',sans-serif;fill:#203548}
       .section{font:bold 20px Georgia,'Times New Roman',serif}
@@ -27,7 +26,7 @@
   </g>
   <g class="section">
     <text x="67" y="39">Speech recognition</text>
-    <text x="67" y="315">S2TT translation</text>
+    <text x="67" y="315">Context-aware translation</text>
   </g>
 
   <!-- The two engine frames share a centerline with the transcript and output. -->
@@ -61,13 +60,11 @@
   <text x="448" y="254" text-anchor="middle" class="note">with timestamps</text>
 
   <rect x="260" y="329" width="376" height="115" rx="10" fill="#eadff0" stroke="#886399" stroke-width="1.8"/>
-  <text x="282" y="363" class="framework">ggml + llama.cpp (Vulkan)</text>
+  <text x="282" y="363" class="framework">llama.cpp</text>
   <rect x="282" y="375" width="332" height="52" rx="7" fill="white" stroke="#9c79a9" stroke-width="1.5"/>
-  <text x="448" y="411" text-anchor="middle" class="model">Ownsei-ASMR-S2TT</text>
-  <path d="M131 192V232H325V326" fill="none" stroke="#087767" stroke-width="3" stroke-linejoin="round" marker-end="url(#audio-tip)"/>
-  <text x="157" y="223" text-anchor="start" style="font-size:15px;font-weight:600;fill:#08685b">Current line audio</text>
-  <path class="flow" d="M448 263V326"/>
-  <text x="462" y="307" class="note">Target line and nearby dialogue</text>
+  <text x="448" y="411" text-anchor="middle" class="model">Index-Nailong-9B</text>
+  <path class="flow" d="M448 263V372"/>
+  <text x="462" y="307" class="note">Target lines and nearby dialogue</text>
 
   <!-- Each conditioning input has its own arrowhead at the model boundary. -->
   <g fill="white" stroke="#ad8ab7" stroke-width="1.4">
@@ -88,7 +85,7 @@
   <ellipse cx="448" cy="482" rx="102" ry="20" fill="#d9ecdf" stroke="#608d70" stroke-width="1.6"/>
   <text x="448" y="488" text-anchor="middle" class="label">Chinese translation</text>
   <path class="ref" d="M552 482H700V401H617"/>
-  <text x="690" y="473" text-anchor="end" class="refnote">Prior lines (optional)</text>
+  <text x="690" y="473" text-anchor="end" class="refnote">Next-batch context</text>
   <path class="flow" d="M448 504V519"/>
   <text x="448" y="538" text-anchor="middle" class="label">Subtitle export</text>
 
