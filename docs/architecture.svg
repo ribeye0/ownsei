@@ -60,12 +60,12 @@
   <text x="466" y="263" text-anchor="middle" class="label">帶時間戳的日文逐字稿</text>
 
   <rect x="270" y="358" width="392" height="121" rx="10" fill="#eadff0" stroke="#886399" stroke-width="1.8"/>
-  <text x="627" y="395" text-anchor="end" class="framework">Vulkan</text>
+  <text x="293" y="395" class="framework">ggml + llama.cpp (Vulkan)</text>
   <rect x="293" y="408" width="346" height="53" rx="7" fill="white" stroke="#9c79a9" stroke-width="1.5"/>
   <text x="466" y="444" text-anchor="middle" class="model">Ownsei-ASMR-S2TT</text>
-  <path d="M131 227V267H322V405" fill="none" stroke="#087767" stroke-width="3" stroke-linejoin="round" marker-end="url(#audio-tip)"/>
+  <path d="M131 227V267H322V355" fill="none" stroke="#087767" stroke-width="3" stroke-linejoin="round" marker-end="url(#audio-tip)"/>
   <text x="157" y="257" text-anchor="start" style="font-size:15px;font-weight:600;fill:#08685b">待譯句音訊</text>
-  <path class="flow" d="M466 279V405"/>
+  <path class="flow" d="M466 279V355"/>
   <text x="484" y="338" class="note">待譯句與前後日文</text>
 
   <g fill="white" stroke="#ad8ab7" stroke-width="1.4">

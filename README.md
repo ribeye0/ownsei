@@ -50,13 +50,15 @@ Ownsei 使用 Haas JA 將日語音聲轉錄成帶時間戳的逐字稿，再由 
 
 ### 上下文翻譯
 
-預設使用 **Ownsei-ASMR-S2TT**，以 Haas-ja 和 Q-Former 讀取當句音訊，再由 Nailong 9B Q5_K_M 參照日文逐字稿、風格指引和術語表產生中文字幕。日文逐字稿獨立保存，同一份轉錄可以重譯、切換模型或比較不同譯文版本。
+翻譯時，Ownsei 會提供待譯句前後的日文台詞，並套用你設定的風格指引與術語表。日文逐字稿獨立保存，方便你用同一條音軌切換模型、重譯或比較譯文。
 
 - **文字翻譯選項**　若選用 NativeLong 9B（Q5_K_M 或 Q4_K_M），每批最多翻譯 64 句。容量足夠時，模型可參照整條音軌的日文。超出預算時，先移除較早的翻譯紀錄，再取待譯句前後的連續日文。上下文上限預設為 64K tokens，可在 8K 到 256K 間分級選擇。
-- **跨批一致性**　NativeLong 預設參照待譯句之前已完成的日中對照。術語與風格指引會隨待譯句送入模型。
-- **選用模型**　Index-Translate 9B 與 Index Translate ASMR 9B 預設搭配 Qwen3.5 4B 整理人物譯名，使用者指定的術語優先。
+- **跨批一致性**　NativeLong 預設參照先前已完成的日中對照。使用 Index-Translate 系列時，預設由 Qwen3.5 4B 整理人物譯名，並優先採用你指定的術語。
 
-Index Translate ASMR 9B 是我用日語音聲台詞與人工中文字幕微調的 Index-Translate 9B，主要調整成人向用詞、角色口吻與字幕標點。和原版相比，兩者的差異主要在譯風，哪個譯法更貼切仍要看當句台詞。[模型卡與 GGUF 下載](https://huggingface.co/yzk9/index-translate-asmr-9B)
+### 模型介紹
+
+- **Ownsei-ASMR-S2TT（預設）**　專為日語 ASMR 與音聲作品訓練。Haas-ja 讀取當句音訊，Q-Former 將語音特徵傳給 Nailong 9B，讓翻譯同時參照角色的語氣和日文逐字稿，產生繁體或簡體中文字幕。[Hugging Face 模型卡](https://huggingface.co/yzk9/Ownsei-ASMR-S2TT-ja-zh-v1)
+- **Index Translate ASMR 9B**　將日文逐字稿翻成繁體中文字幕。這款文字模型以 Index-Translate 9B 為基礎，使用日語音聲台詞與人工翻譯的字幕微調，著重角色口吻、成人向用詞與字幕標點。[Hugging Face 模型卡](https://huggingface.co/yzk9/index-translate-asmr-9B)
 
 ### 字幕輸出
 
@@ -100,8 +102,6 @@ bash scripts/check.sh  # 執行檢查、測試與前端建置
 ```
 
 ## Ownsei-ASMR-S2TT 語音字幕翻譯
-
-[Ownsei-ASMR-S2TT-ja-zh-v1（Hugging Face 模型庫）](https://huggingface.co/yzk9/Ownsei-ASMR-S2TT-ja-zh-v1)
 
 1. 在「模型管理與環境檢查」找到 **Ownsei-ASMR-S2TT · Q5_K_M**，按「下載繁簡模型包」。兩種語言共用 Haas-ja 與 Nailong 9B，模型檔共約 7.25 GiB。若先前已安裝 Haas-ja F16 與文字版 Nailong Q5_K_M，Ownsei 直接讀取 F16 裡的語音編碼器，從 Q5 在本機還原詞表和對話模板，只再下載繁簡兩個 Q-Former，合計約 52.4 MiB。只有 Haas-ja Q8_0 時會使用完整包的語音編碼器。若先裝 S2TT，再準備文字版 Q5 也會沿用已校驗的權重。支援硬連結的模型庫讓兩個模型共用一份 GGUF，其他檔案系統使用本機複本。已有舊版模型包也可展開「從本機 ZIP 匯入」。
 2. 在「處理音軌」或「批量處理」選「轉錄並翻譯」，翻譯模型預設為 **Ownsei-ASMR-S2TT · Q5_K_M**。首次轉錄請先準備 Haas-ja 轉錄模型與所選的 VAD。已有日文逐字稿時可選「只翻譯」。
