@@ -14,7 +14,6 @@ def test_cuda_prefill_uses_measured_baseline_and_explicit_override(monkeypatch):
     import onsei.translation_runtime as runtime
 
     monkeypatch.delenv("ONSEI_PREFILL_MICROBATCH", raising=False)
-    assert runtime.prefill_microbatch("qwen3.5-4b-names") == 512
     assert runtime.prefill_microbatch("index-translate-9b") == 512
     monkeypatch.setenv("ONSEI_PREFILL_MICROBATCH", "1024")
     assert runtime.prefill_microbatch("index-translate-9b") == 1024

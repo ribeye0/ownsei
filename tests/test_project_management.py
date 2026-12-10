@@ -11,7 +11,7 @@ from onsei.storage import Store
 
 
 def setup_project(tmp_path, monkeypatch):
-    monkeypatch.setattr(service, "REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
     client = TestClient(service.app, base_url="http://127.0.0.1")
     directory = tmp_path / "project"
     p = client.post("/api/projects", json={"title": "原標題", "path": str(directory)}).json()["id"]
@@ -96,7 +96,7 @@ def test_title_validation_and_existing_registry_migration(tmp_path, monkeypatch)
     with sqlite3.connect(index) as db:
         db.execute("CREATE TABLE projects(id TEXT PRIMARY KEY,path TEXT UNIQUE)")
         db.execute("INSERT INTO projects VALUES (?,?)", ("old", str(path)))
-    monkeypatch.setattr(service, "REGISTRY", index)
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", index)
     client = TestClient(service.app, base_url="http://127.0.0.1")
     assert client.get("/api/projects").json()[0]["id"] == "old"
     for title in ("", "   ", None, 12, "長" * 201):
@@ -110,7 +110,7 @@ def test_title_validation_and_existing_registry_migration(tmp_path, monkeypatch)
 def test_completed_background_import_does_not_block_permanent_deletion(tmp_path, monkeypatch):
     root = tmp_path / "app"
     monkeypatch.setattr(service, "ROOT", root)
-    monkeypatch.setattr(service, "REGISTRY", root / "workspace/index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", root / "workspace/index.db")
     source = tmp_path / "原音.wav"
     with wave.open(str(source), "wb") as wav:
         wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))

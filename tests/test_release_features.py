@@ -55,8 +55,8 @@ def client(tmp_path, monkeypatch):
 
     root = tmp_path / "app"
     monkeypatch.setattr(api, "ROOT", root)
-    monkeypatch.setattr(api, "REGISTRY", root / "workspace" / "index.db")
-    monkeypatch.setattr(api, "start_job", lambda *_: None)
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", root / "workspace" / "index.db")
+    monkeypatch.setattr("onsei.api_jobs.start_job", lambda *_: None)
     return TestClient(api.app, base_url="http://127.0.0.1")
 
 
@@ -77,7 +77,7 @@ def test_preferences_validate_and_default_prompt_unchanged():
     assert "简体中文" in changed and "繁体中文" not in changed and mapping == {"1": "stable"}
     assert "source原樣抄寫" in changed
     for invalid in (
-        {"target_language": "en"},
+        {"target_language": "fr"},
         {"translation_style": " "},
         {"translation_style": "字" * 2001},
     ):

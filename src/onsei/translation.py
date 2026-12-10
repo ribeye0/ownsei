@@ -8,7 +8,7 @@ import httpx
 from opencc import OpenCC
 
 from onsei.preferences import translation_preferences, converter_for, pin_translation_settings
-from onsei.terminology import enabled_terms
+from onsei.terminology import enabled_terms, project_entries, term_field
 from onsei.domain import Cue
 from onsei.models import TRANSLATION_MODELS, REGISTRY
 from onsei.storage import Store
@@ -27,13 +27,15 @@ from onsei.translation_diagnostics import failure_event, failure_reason
 def payload(cues: list[Cue], targets: list[Cue], settings: dict, track_name: str = "") -> dict:
     indexes = [c.ordinal for c in targets]
     lo, hi = min(indexes), max(indexes)
+    field = term_field(settings.get("target_language"))
+    entries = project_entries(settings)
     return {
-        "instruction": INSTRUCTION,
+        "instruction": INSTRUCTION if field == "zh" else translation_preferences(settings)["translation_style"],
         "track": track_name,
         **translation_preferences(settings),
         "notes": settings.get("notes", ""),
-        "glossary": enabled_terms(settings.get("glossary_entries", settings.get("glossary", {}))),
-        "glossary_entries": settings.get("glossary_entries", settings.get("glossary", {})),
+        "glossary": enabled_terms(entries, field),
+        ("glossary_entries_en" if field == "en" else "glossary_entries"): entries,
         "automatic_names": matching_names(settings.get("automatic_names", []), [c.ja for c in targets]),
         "before": [c.ja for c in cues if lo - CONTEXT_CUES <= c.ordinal < lo],
         "after": [c.ja for c in cues if hi < c.ordinal <= hi + CONTEXT_CUES],
@@ -45,20 +47,20 @@ def validate_content(translations: dict[str, str], data: dict) -> dict[str, list
     """Semantic heuristics are review hints, never proof or batch rejection."""
     flags = {row["id"]: [] for row in data["lines"]}
     repeated = defaultdict(set)
-    converter = OpenCC("s2t")
+    normalize = str.casefold if data.get("target_language") == "en" else OpenCC("s2t").convert
     for row in data["lines"]:
         source, text = row["text"], translations[row["id"]]
-        zh = converter.convert(text)
+        zh = normalize(text)
         if len(text) >= 10:
             repeated[text].add(source)
-        terms = [(ja, converter.convert(target)) for ja, target in data["glossary"].items() if ja in source]
+        terms = [(ja, normalize(target)) for ja, target in data["glossary"].items() if ja in source]
         if any(target not in zh for _, target in terms):
             flags[row["id"]].append("translation_glossary_question")
         if data.get("automatic_names"):
             expected_names = name_terms(data, source)
             # This is a hint, not a rejection: dialogue may naturally omit a
             # repeated name. Do not rewrite text or add another generation pass.
-            if any(converter.convert(target) not in zh for target in expected_names.values()):
+            if any(normalize(target) not in zh for target in expected_names.values()):
                 flags[row["id"]].append("translation_name_question")
         # A name suffix cannot establish who is senior to whom. Preserve the
         # dialogue policy in the prompt, without a separate honorific classifier
@@ -203,10 +205,10 @@ def translate(store: Store, track_id: str, model: str, selected: list[str] | Non
             data = payload(cues, batch, settings, track_name)
             if repetition_recovery:
                 data["repetition_recovery"] = True
+            if translation_options(settings, model)["history"] and (document is not None or settings.get("target_language") == "en"):
+                data["document_history"] = previous_translations(cues, batch, accepted, target=term_field(settings.get("target_language")))
             if document is not None:
                 data["document"] = document
-                if translation_options(settings, model)["history"]:
-                    data["document_history"] = previous_translations(cues, batch, accepted)
                 for row, cue in zip(data["lines"], batch):
                     row["ordinal"] = cue.ordinal + 1
             key = digest(
@@ -363,7 +365,7 @@ def translate(store: Store, track_id: str, model: str, selected: list[str] | Non
                 ],
             }
             for c in writable:
-                c.zh_auto = converter.convert(translations[c.id])
+                c.zh_auto = converter.convert(translations[c.id]) if converter else translations[c.id]
                 c.translation_status = "translated"
                 c.provenance.pop("review", None)
                 c.review_flags = [

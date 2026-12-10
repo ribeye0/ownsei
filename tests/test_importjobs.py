@@ -20,7 +20,7 @@ def wait(store, identity):
 
 
 def test_background_progress_conflict_and_project_protection(tmp_path, monkeypatch):
-    monkeypatch.setattr(service, "REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
     entered, release = threading.Event(), threading.Event()
 
     def slow_import(store, source, progress):

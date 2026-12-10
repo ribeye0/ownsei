@@ -1,11 +1,12 @@
 import {t as ui} from "./i18n";
 import { useEffect, useRef, type ReactNode } from "react";
-export function Modal({ title, children, onClose, busy = false, className = "" }: {
+export function Modal({ title, children, onClose, busy = false, className = "", returnLabel }: {
     title: string;
     children: ReactNode;
     onClose: () => void;
     busy?: boolean;
     className?: string;
+    returnLabel?: string;
 }) {
     const panel = useRef<HTMLElement>(null), close = useRef(onClose), blocked = useRef(busy);
     close.current = onClose;
@@ -13,7 +14,7 @@ export function Modal({ title, children, onClose, busy = false, className = "" }
     useEffect(() => {
         const previous = document.activeElement;
         const items = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary') || []).filter(e => e.getClientRects().length > 0);
-        items()[0]?.focus();
+        (panel.current?.querySelector<HTMLElement>("[data-initial-focus]") ?? items()[0])?.focus();
         const key = (e: KeyboardEvent) => {
             if(Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1)!==panel.current) return;
             if (e.key === "Escape") {
@@ -47,7 +48,7 @@ export function Modal({ title, children, onClose, busy = false, className = "" }
             previous.focus(); };
     }, []);
     return <div className="modal-backdrop"><section ref={panel} className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title} aria-busy={busy}>
-    <button className="modal-close icon" disabled={busy} aria-label={ui("關閉視窗")} onClick={onClose}>×</button>
+    <button className="modal-close icon" disabled={busy} aria-label={returnLabel || ui("關閉視窗")} onClick={onClose}>{returnLabel || "×"}</button>
     <h2>{title}</h2>{children}
   </section></div>;
 }

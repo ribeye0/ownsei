@@ -76,7 +76,7 @@ def tracks(project: Path):
         typer.echo(json.dumps(track.model_dump(), ensure_ascii=False))
 
 
-def launch(project, action, asr, translation, track, limit_seconds=None, cue=None, options=None):
+def launch(project, action, asr, translation, track, limit_seconds=None, cue=None, options=None, target_language=None):
     from onsei.runner import run_job
 
     if asr not in ASR_MODELS or translation not in TRANSLATION_MODELS:
@@ -91,6 +91,7 @@ def launch(project, action, asr, translation, track, limit_seconds=None, cue=Non
             "cue_ids": cue,
             "limit_ms": round(limit_seconds * 1000) if limit_seconds else None,
             "translation_options": options,
+            **({"translation_settings": {"target_language": target_language}} if target_language else {}),
         },
     )
     run_job(store, job["id"])
@@ -116,13 +117,14 @@ def translate(
     context: int | None = None,
     names: bool | None = None,
     history: bool | None = None,
+    target_language: str | None = typer.Option(None, help="Subtitle language: en, zh-Hant, or zh-Hans"),
 ):
     options = {
         key: value
         for key, value in {"context": context, "names": names, "history": history}.items()
         if value is not None
     }
-    launch(project, "translate", DEFAULT_ASR, model, track, cue=cue, options=options)
+    launch(project, "translate", DEFAULT_ASR, model, track, cue=cue, options=options, target_language=target_language)
 
 
 @app.command()
@@ -134,6 +136,7 @@ def run(
     context: int | None = None,
     names: bool | None = None,
     history: bool | None = None,
+    target_language: str | None = typer.Option(None, help="Subtitle language: en, zh-Hant, or zh-Hans"),
     limit_seconds: float | None = None,
 ):
     options = {
@@ -141,7 +144,7 @@ def run(
         for key, value in {"context": context, "names": names, "history": history}.items()
         if value is not None
     }
-    launch(project, "run", asr, model, track, limit_seconds, options=options)
+    launch(project, "run", asr, model, track, limit_seconds, options=options, target_language=target_language)
 
 
 @app.command()

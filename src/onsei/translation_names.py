@@ -368,11 +368,6 @@ def build_name_memory(store, track_id, cues, settings, engine, model, progress, 
             raise ValueError("Invalid saved person-name checkpoint")
         progress({"stage": "translation", "message": f"沿用本次翻譯的人物譯名檢查點：{len(pinned)} 人"})
         return pinned
-    scanner = engine.name_engine() if callable(getattr(engine, "name_engine", None)) else engine
-    from onsei.models import DEFAULT_NAMES
-
-    scanner_model = getattr(scanner, "model", model)
-    long_scan = scanner_model == DEFAULT_NAMES
     base = getattr(store, "store", store)
     directory = store.path / "cache" / "person-names"
     directory.mkdir(parents=True, exist_ok=True)
@@ -398,9 +393,6 @@ def build_name_memory(store, track_id, cues, settings, engine, model, progress, 
     wanted = set()
     known_spellings = {kana_key(alias) for entry in names for alias in entry["aliases"]}
     for i, cue in enumerate(cues):
-        if long_scan:
-            wanted.add(i)
-            continue
         for match in CANDIDATE.finditer(cue.ja):
             candidate = match.group()
             for suffix in sorted(SUFFIXES, key=len, reverse=True):
@@ -413,8 +405,8 @@ def build_name_memory(store, track_id, cues, settings, engine, model, progress, 
             break
     for i in sorted(wanted):
         if window and (
-            size + len(cues[i].ja) > (12000 if long_scan else 2400)
-            or len(window) >= (512 if long_scan else 64)
+            size + len(cues[i].ja) > 2400
+            or len(window) >= 64
         ):
             windows.append(window)
             window, size = [], 0
@@ -472,14 +464,14 @@ def build_name_memory(store, track_id, cues, settings, engine, model, progress, 
         )
         try:
             found = structured_request(
-                scanner,
+                engine,
                 prompt,
                 name_grammar(ids),
-                lambda raw: parse_names(raw, text, names, allow_bare=long_scan),
+                lambda raw: parse_names(raw, text, names, allow_bare=False),
                 directory,
                 progress,
                 stage="names",
-                budget=3072 if long_scan else 1536,
+                budget=1536,
                 lines=len(ids),
             )
         except ValueError as error:
@@ -504,7 +496,7 @@ def build_name_memory(store, track_id, cues, settings, engine, model, progress, 
             names = current
         atomic_json(
             manifest,
-            {"key": key, "covered": sorted(covered), "rows": rows, "model": REGISTRY[scanner_model][:2]},
+            {"key": key, "covered": sorted(covered), "rows": rows, "model": REGISTRY[model][:2]},
         )
         progress(
             {
@@ -517,7 +509,7 @@ def build_name_memory(store, track_id, cues, settings, engine, model, progress, 
         progress(
             {
                 "stage": "translation",
-                "message": f"整理人物譯名（{scanner_model}；最多 {len(windows)} 個區段；後續重用快取）",
+                "message": f"整理人物譯名（{model}；最多 {len(windows)} 個區段；後續重用快取）",
             }
         )
     for ids in windows:

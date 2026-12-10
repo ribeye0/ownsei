@@ -12,13 +12,16 @@ from pathlib import Path
 from typing import Literal
 
 from onsei.audio import FORMATS
+from onsei.console_text import console_text
 from onsei.util import ROOT
 
 _dialog = threading.Lock()
 _log = logging.getLogger(__name__)
 
 
-def choose_path(kind: Literal["file", "directory", "model"], initial: str = "") -> str | None:
+def choose_path(
+    kind: Literal["file", "directory", "model"], initial: str = "", locale: str | None = None
+) -> str | None:
     if kind not in {"file", "directory", "model"}:
         raise ValueError("Unknown selection kind")
     if sys.platform == "win32":
@@ -32,11 +35,19 @@ def choose_path(kind: Literal["file", "directory", "model"], initial: str = "") 
     start = Path(initial).expanduser() if initial else Path.home()
     if not start.is_absolute() or not start.exists():
         start = Path.home()
-    title = "Ownsei — 選擇資料夾" if kind == "directory" else "Ownsei — 選擇音檔"
+    title = (
+        console_text("Ownsei — 選擇資料夾", "Ownsei — Select folder", language=locale)
+        if kind == "directory"
+        else console_text("Ownsei — 選擇音檔", "Ownsei — Select audio file", language=locale)
+    )
     patterns = " ".join(f"*{suffix} *{suffix.upper()}" for suffix in sorted(FORMATS))
-    label = "音訊檔案"
+    label = console_text("音訊檔案", "Audio files", language=locale)
     if kind == "model":
-        title, patterns, label = "Ownsei — 選擇 Q5 模型包", "*.zip *.ZIP", "Q5 ZIP"
+        title, patterns, label = (
+            console_text("Ownsei — 選擇 Q5 模型包", "Ownsei — Select Q5 model pack", language=locale),
+            "*.zip *.ZIP",
+            "Q5 ZIP",
+        )
     if Path(program).name == "kdialog":
         args = [program, "--title", title]
         args += (

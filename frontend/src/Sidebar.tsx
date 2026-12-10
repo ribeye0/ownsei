@@ -1,4 +1,4 @@
-import { t as ui } from "./i18n";
+import { t as ui, countLabel } from "./i18n";
 import { Icon } from "./Icon";
 import type { Project } from "./api";
 
@@ -61,7 +61,7 @@ export function Sidebar({
       </div>
       <div className="section-label">
         <span>
-          {ui("專案")}
+          {ui("專案列表")}
           <small>{projects.length}</small>
         </span>
         <button className="icon" aria-label={ui("建立專案")} onClick={onNew}>
@@ -96,15 +96,14 @@ export function Sidebar({
                 <span>
                   {p.title}
                   <small>
-                    {p.tracks}
-                    {ui(" 條音軌")}
+                    {countLabel(p.tracks, "tracks")}
                   </small>
                 </span>
               </button>
               <button
                 className="project-delete"
                 disabled={busy}
-                aria-label={ui("刪除「") + p.title + "」"}
+                aria-label={ui("刪除「") + p.title + ui("」")}
                 title={ui("刪除專案")}
                 onClick={() => onDelete(p.id)}
               >
@@ -139,7 +138,7 @@ export function Sidebar({
         onClick={() => onDialog("preferences")}
       >
         <Icon name="settings" />
-        {ui("介面設定")}
+        {ui("設定")}
       </button>
       <div className="sidebar-foot">
         <span className="dot" />
@@ -147,7 +146,7 @@ export function Sidebar({
         <small>
           {ui("專案資料自動保留")}
           <br />
-          {ui("日文原文 → 中文字幕")}
+          {ui("日文原文 → 翻譯字幕")}
           <br />
           {ui("Vulkan · 分階段推論")}
         </small>

@@ -21,10 +21,19 @@ ROOT_FILES = (
     "docs/screenshots/batch-progress.webp",
     "docs/screenshots/bilingual-player.webp",
     "docs/screenshots/backend-console.webp",
+    "docs/screenshots/desktop-settings.webp",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     ".gitignore",
     "src/onsei/s2tt_tokenizer.json",
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "src-tauri/build.rs",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/desktop.bundle.json",
+    "src-tauri/shell/index.html",
+    "src-tauri/icons/icon.png",
+    "src-tauri/icons/icon.ico",
     "pyproject.toml",
     "uv.lock",
     "ownsei.sh",
@@ -35,6 +44,7 @@ ROOT_FILES = (
 )
 FRONTEND_FILES = ("index.html", "package.json", "package-lock.json", "tsconfig.json", "vite.config.ts")
 DIRECTORIES = {
+    "src-tauri/src": {".rs"},
     "src/onsei": {".py", ".cpp"},
     "tests": {".py"},
     "frontend/src": {".ts", ".tsx", ".css", ".json"},
@@ -72,7 +82,7 @@ def audit(root: Path, files: list[Path]) -> list[dict]:
             issues.append({"file": str(relative), "reason": "symlink"})
         elif not path.is_file():
             issues.append({"file": str(relative), "reason": "missing required file"})
-        elif path.suffix not in {".png", ".webp"}:
+        elif path.suffix not in {".png", ".webp", ".ico"}:
             try:
                 value = path.read_text(encoding="utf-8")
             except UnicodeError:

@@ -1,4 +1,4 @@
-import { t as ui } from "./i18n";
+import { locale, t as ui, uiMessage } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Modal } from "./Modal";
@@ -27,10 +27,12 @@ const bytes = (n: number) =>
     : `${(n / 1024 ** 2).toFixed(1)} MiB`;
 export function ImportDialog({
   base,
+  initialPath = "",
   onClose,
   onChanged,
 }: {
   base: string;
+  initialPath?: string;
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -46,7 +48,7 @@ export function ImportDialog({
     completed: ui("匯入完成"),
   };
   const [picking, setPicking] = useState(false);
-  const [path, setPath] = useState(""),
+  const [path, setPath] = useState(initialPath),
     [job, setJob] = useState<ImportJob | null>(null);
   const [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
@@ -113,6 +115,16 @@ export function ImportDialog({
       clearTimeout(timer);
     };
   }, [base, job?.id, running]);
+  useEffect(() => {
+    const drop = (event: Event) => {
+      if (loading || running || submitting || picking) return;
+      const paths = (event as CustomEvent<string[]>).detail;
+      if (paths.length === 1) { setPath(paths[0]); setError(""); }
+      else setError(ui("請一次拖入一個音檔或作品資料夾。"));
+    };
+    window.addEventListener("ownsei-drop", drop);
+    return () => window.removeEventListener("ownsei-drop", drop);
+  }, [loading, running, submitting, picking]);
   async function browse(kind: "file" | "directory") {
     setPicking(true);
     setError("");
@@ -120,7 +132,7 @@ export function ImportDialog({
       const value = await api<{ path: string | null }>(
         "/native-picker",
         "POST",
-        { kind, initial: path },
+        { kind, initial: path, locale: locale() },
         { timeoutMs: 310000 },
       );
       if (alive.current && value.path) setPath(value.path);
@@ -262,7 +274,7 @@ export function ImportDialog({
           )}
           {job.error && (
             <p role="alert" className="error">
-              {job.error}
+              {uiMessage(job.error)}
               {ui(" 已完成的 ")}
               {job.added}
               {ui(" 條音軌會保留。")}
@@ -280,7 +292,7 @@ export function ImportDialog({
       )}
       {error && (
         <p className="error" role="alert">
-          {error}
+          {uiMessage(error)}
         </p>
       )}
     </Modal>

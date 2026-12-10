@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {api} from "./api";
-import {t as ui} from "./i18n";
+import {locale, t as ui} from "./i18n";
 
 export type Library = {
   path: string; cache: string; default_path: string; free_bytes: number | null;
@@ -20,7 +20,7 @@ export function ModelLibrary({library, used, size, busy, setBusy, onChange, onEr
   async function pick() {
     setBusy(true); onError("");
     try {
-      const choice = await api<{path:string|null}>("/native-picker","POST",{kind:"directory",initial:path},{timeoutMs:310000});
+      const choice = await api<{path:string|null}>("/native-picker","POST",{kind:"directory",initial:path,locale:locale()},{timeoutMs:310000});
       if(choice.path) setPath(choice.path);
     } catch(e) { onError(String(e)); } finally { setBusy(false); }
   }

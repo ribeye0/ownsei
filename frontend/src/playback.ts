@@ -4,7 +4,7 @@ export type PlaybackCue = {
   start_ms: number;
   end_ms: number;
   ja: string;
-  zh: string | null;
+  translated_text: string | null;
 };
 
 export const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -26,6 +26,6 @@ export function currentSubtitles(cues: readonly PlaybackCue[], seconds: number) 
   return {
     ids: active.map(c => c.id),
     ja: active.map(c => c.ja || "").filter(Boolean).join("\n"),
-    zh: active.map(c => c.zh || "").filter(Boolean).join("\n"),
+    translated_text: active.map(c => c.translated_text || "").filter(Boolean).join("\n"),
   };
 }

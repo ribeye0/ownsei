@@ -9,32 +9,30 @@ export type VadOptions = {
   max_region_ms: number;
   max_gain_db: number;
 };
-const sensitivePreset = (engine: string): VadOptions => ({
-  threshold: engine === "silero" ? 0.35 : 0.3,
+const sensitivePreset: VadOptions = {
+  threshold: 0.3,
   min_speech_ms: 100,
   min_silence_ms: 500,
   pad_ms: 300,
   max_region_ms: 15000,
-  max_gain_db: engine === "silero" ? 0 : 24,
-});
-export const vadDefaults = (engine: string): VadOptions => ({
+  max_gain_db: 24,
+};
+export const vadDefaults = (): VadOptions => ({
   threshold: 0.4,
   min_speech_ms: 200,
   min_silence_ms: 900,
   pad_ms: 400,
   max_region_ms: 24000,
-  max_gain_db: engine === "silero" ? 0 : 24,
+  max_gain_db: 24,
 });
 export function loadVadOptions(): Record<string, VadOptions> {
   try {
     const saved = JSON.parse(
       readPreference("ownsei:vad-options:v1") || "{}",
     );
-    return Object.fromEntries(
-      ["firered", "silero"].map((k) => [k, { ...vadDefaults(k), ...saved[k] }]),
-    );
+    return { firered: { ...vadDefaults(), ...saved.firered } };
   } catch {
-    return { firered: vadDefaults("firered"), silero: vadDefaults("silero") };
+    return { firered: vadDefaults() };
   }
 }
 export function useVadOptions() {
@@ -47,13 +45,11 @@ export function useVadOptions() {
   return [options, setOptions] as const;
 }
 export function VadControls({
-  engine,
   value,
   onChange,
   disabled = false,
   showRegionLimit = true,
 }: {
-  engine: string;
   value: VadOptions;
   onChange: (v: VadOptions) => void;
   disabled?: boolean;
@@ -62,12 +58,12 @@ export function VadControls({
   const change = (key: keyof VadOptions, n: number) =>
     onChange({ ...value, [key]: n });
   const presets = [
-    ["較敏感", sensitivePreset(engine)],
-    ["一般（預設）", vadDefaults(engine)],
+    ["較敏感", sensitivePreset],
+    ["一般（預設）", vadDefaults()],
     [
       "較保守",
       {
-        ...sensitivePreset(engine),
+        ...sensitivePreset,
         threshold: 0.65,
         min_speech_ms: 300,
         pad_ms: 200,
@@ -100,7 +96,7 @@ export function VadControls({
         <button
           type="button"
           disabled={disabled}
-          onClick={() => onChange(vadDefaults(engine))}
+          onClick={() => onChange(vadDefaults())}
         >
           {ui("恢復預設 ")}
         </button>
@@ -122,7 +118,7 @@ export function VadControls({
             {ui(
               "提高數值會更嚴格；預設 ",
             )}
-            {vadDefaults(engine).threshold.toFixed(2)}
+            {vadDefaults().threshold.toFixed(2)}
           </small>
         </label>
         <label>
@@ -197,26 +193,24 @@ export function VadControls({
             </small>
           </label>
         )}
-        {engine === "firered" && (
-          <label>
-            {ui("偵測最大增益（dB） ")}
-            <input
-              aria-label={ui("偵測最大增益")}
-              type="number"
-              min="0"
-              max="24"
-              step="3"
-              value={value.max_gain_db}
-              disabled={disabled}
-              onChange={(e) => change("max_gain_db", +e.target.value)}
-            />
-            <small>
-              {ui(
-                "0 為關閉；只影響 VAD，不改原音或播放音量",
-              )}
-            </small>
-          </label>
-        )}
+        <label>
+          {ui("偵測最大增益（dB） ")}
+          <input
+            aria-label={ui("偵測最大增益")}
+            type="number"
+            min="0"
+            max="24"
+            step="3"
+            value={value.max_gain_db}
+            disabled={disabled}
+            onChange={(e) => change("max_gain_db", +e.target.value)}
+          />
+          <small>
+            {ui(
+              "0 為關閉；只影響 VAD，不改原音或播放音量",
+            )}
+          </small>
+        </label>
       </div>
     </details>
   );

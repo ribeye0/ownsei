@@ -1,7 +1,7 @@
 export const PROJECT_NUMBER_KEY = "ownsei:project-number";
 
 export function projectNumber(title: string): number {
-  const match = /^(?:專案|项目|項目)\s*0*(\d+)$/.exec(title.trim());
+  const match = /^(?:專案|项目|項目|Project)\s*0*(\d+)$/.exec(title.trim());
   const value = match ? Number(match[1]) : 0;
   return Number.isSafeInteger(value) ? value : 0;
 }

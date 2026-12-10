@@ -46,7 +46,7 @@ def production_files(root, platform):
     return [
         p
         for p in source_files(root)
-        if p.parts[0] not in {"tests", ".github", "frontend"}
+        if p.parts[0] not in {"tests", ".github", "frontend", "src-tauri"}
         and (p.parts[0] != "scripts" or p.name in RUNTIME_SCRIPTS)
         and not (
             platform == "linux" and (p.suffix in {".cmd", ".bat", ".ps1"} or p.name == "setup_ffmpeg.py")

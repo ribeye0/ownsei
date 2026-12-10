@@ -42,7 +42,5 @@ def model_config(model, settings=None):
             "max_new_tokens": 80,
             "backend": device if device.startswith("Vulkan") else "CUDA",
         }
-    if model == "qwen3.5-4b-names":
-        return {**CONFIG, "context": 32768}
     options = translation_options(settings, model)
     return {**CONFIG, **DOCUMENT_CONFIG, "context": options["context"], "translation_options": options}

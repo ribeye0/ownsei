@@ -10,10 +10,11 @@ import uvicorn
 from filelock import Timeout
 from uvicorn.config import LOGGING_CONFIG, STARTUP_FAILURE
 
+from onsei.console_text import console_text
 from onsei.update_install import install_gate, update_dir
 from onsei.updater import RESTART_EXIT, updates
 from onsei.util import ROOT
-from onsei.user_paths import config_dir
+from onsei.user_paths import config_dir, workspace_dir, workspace_lock
 
 
 LOGO = r"""
@@ -44,7 +45,10 @@ class ConsoleServer(uvicorn.Server):
         await super().startup(sockets=sockets)
         if self.started:
             port = self.servers[0].sockets[0].getsockname()[1]
-            print(f"已就緒   http://127.0.0.1:{port}/\n轉錄與翻譯進度請見網頁的「任務紀錄」。按 Ctrl+C 停止服務。", flush=True)
+            ready = console_text("已就緒", "Ready")
+            hint = console_text("轉錄與翻譯進度請見網頁的「任務紀錄」。按 Ctrl+C 停止服務。",
+                                "Open Job history in the browser for transcription and translation progress. Press Ctrl+C to stop.")
+            print(f"{ready}   http://127.0.0.1:{port}/\n{hint}", flush=True)
 
 
 def run_server(host: str, port: int, verbose: bool):
@@ -57,9 +61,10 @@ def run_server(host: str, port: int, verbose: bool):
         config["formatters"]["access"]["datefmt"] = "%H:%M:%S"
 
     print(
-        f"{LOGO}\n\nOwnsei {version('ownsei')}  |  日語音聲字幕工具\n"
-        f"使用者設定  {config_dir()}\n"
-        f"專案目錄  {ROOT / 'workspace'}\n正在啟動後端…",
+        f"{LOGO}\n\nOwnsei {version('ownsei')}  |  {console_text('日語音聲字幕工具', 'Japanese audio subtitles')}\n"
+        f"{console_text('使用者設定', 'Settings')}  {config_dir()}\n"
+        f"{console_text('專案目錄', 'Workspace')}  {workspace_dir(ROOT)}\n"
+        + console_text("正在啟動後端…", "Starting server…"),
         flush=True,
     )
     server = ConsoleServer(
@@ -72,14 +77,18 @@ def run_server(host: str, port: int, verbose: bool):
             lock = install_gate(ROOT).read_lock()
         with lock:
             if not updates.managed and (update_dir(ROOT) / "backup/plan.json").exists():
-                raise SystemExit("正在切換版本，請稍後再啟動")
-            server.run()
+                raise SystemExit(console_text("正在切換版本，請稍後再啟動", "Switching versions. Try starting Ownsei again shortly."))
+            try:
+                with workspace_lock(ROOT):
+                    server.run()
+            except Timeout:
+                raise SystemExit(console_text("此工作區已在另一個 Ownsei 後端開啟", "This workspace is already open in another Ownsei server.")) from None
     except Timeout:
-        raise SystemExit("正在安裝更新，請稍後再啟動")
+        raise SystemExit(console_text("正在安裝更新，請稍後再啟動", "An update is being installed. Try again shortly."))
     except KeyboardInterrupt:
         pass
     if not server.started:
         raise SystemExit(STARTUP_FAILURE)
-    print("Ownsei 後端已停止", flush=True)
+    print(console_text("Ownsei 後端已停止", "Ownsei server stopped"), flush=True)
     if updates.status()["phase"] == "installing":
         raise SystemExit(RESTART_EXIT)

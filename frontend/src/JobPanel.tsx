@@ -1,4 +1,4 @@
-import { t as ui } from "./i18n";
+import { t as ui, countLabel, uiMessage, localeTag } from "./i18n";
 import { liveJob, stageProgress } from "./jobState";
 import { useEffect, useState } from "react";
 import { api } from "./api";
@@ -104,7 +104,7 @@ function JobLog({ base, job }: { base: string; job: Job }) {
       {error && (
         <p className="error" role="alert">
           {ui("日誌讀取失敗：")}
-          {error}
+          {uiMessage(error)}
         </p>
       )}
       <pre
@@ -142,7 +142,7 @@ export function JobPanel({
     speech_translate: ui("S2TT 語音直譯（免轉錄）"),
     run: ui("轉錄 → 翻譯 → 匯出"),
     transcribe: ui("日文轉錄"),
-    translate: ui("中文翻譯"),
+    translate: ui("翻譯"),
     review: ui("全文雙語審校"),
     realign: ui("時間對齊"),
     export: ui("匯出"),
@@ -157,7 +157,7 @@ export function JobPanel({
     setQuery("");
   }, [base]);
   const visible = (history ? jobs : jobs.slice(0, 3)).filter((j) =>
-    `${j.id} ${j.message} ${actions[j.action]} ${states[j.status]}`
+    `${j.id} ${uiMessage(j.message)} ${actions[j.action]} ${states[j.status]}`
       .toLowerCase()
       .includes(query.toLowerCase()),
   );
@@ -169,8 +169,7 @@ export function JobPanel({
           {ui(" 任務紀錄")}
         </button>
         <span>
-          {jobs.filter((j) => live(j.status)).length}
-          {ui(" 個活動任務")}
+          {countLabel(jobs.filter((j) => live(j.status)).length, "jobs")}
         </span>
         {jobs.some((j) =>
           !j.options?.prototype && ["failed", "partial", "interrupted"].includes(j.status),
@@ -223,7 +222,7 @@ export function JobPanel({
                 <code title={j.id}>{j.id.slice(0, 8)}</code>
                 <span className="job-date">
                   {j.created_at
-                    ? new Date(j.created_at * 1000).toLocaleString("zh-TW", {
+                    ? new Date(j.created_at * 1000).toLocaleString(localeTag(), {
                         hour12: false,
                       })
                     : ""}
@@ -275,7 +274,7 @@ export function JobPanel({
                   {j.current_track_name}
                 </p>
               )}
-              <div className="job-message">{j.message}</div>
+              <div className="job-message">{uiMessage(j.message)}</div>
               {j.stages && (
                 <div className="job-stages" aria-label={ui("音軌任務階段")}>
                   {(

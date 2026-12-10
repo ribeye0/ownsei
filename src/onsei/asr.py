@@ -299,10 +299,7 @@ def transcribe(
         if backend.current()["vad_engine"] != "none":
             from onsei.segmentation import regions
 
-            settings = dict(filter_options["settings"])
-            if backend.current()["vad_engine"] == "silero":
-                settings["max_gain_db"] = 0
-            parts, segmentation = regions(audio, directory, processed_duration_ms, settings, progress)
+            parts, segmentation = regions(audio, directory, processed_duration_ms, filter_options["settings"], progress)
         for part in parts:
             part["output"] = str(directory / f"asr-{part['index']:05d}.json")
         invoke(model_dir(model), audio, parts, directory, progress)

@@ -27,6 +27,11 @@ def test_execution_rejects_unknown_values(bad):
         backend.normalize_execution(bad)
 
 
+def test_retired_vad_uses_firered_and_preserves_devices():
+    with backend.execution_scope({"vad_engine": "silero", "asr_device": "CPU", "llm_device": "Vulkan1"}):
+        assert backend.current() == {"vad_engine": "firered", "asr_device": "CPU", "llm_device": "Vulkan1"}
+
+
 def test_device_scope_is_restored_and_cpu_is_explicit(monkeypatch):
     monkeypatch.setattr(
         backend, "devices", lambda e: [{"id": "Vulkan2", "name": "Intel"}, {"id": "CPU", "name": "CPU"}]
@@ -93,8 +98,8 @@ def test_region_clipping_and_native_empty_prefix():
 
 
 def test_api_freezes_execution_and_rejects_invalid_before_submission(tmp_path, monkeypatch):
-    monkeypatch.setattr(api, "REGISTRY", tmp_path / "index.db")
-    monkeypatch.setattr(api, "start_job", lambda *a: None)
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.api_jobs.start_job", lambda *a: None)
     client = TestClient(api.app, base_url="http://127.0.0.1")
     pid = client.post("/api/projects", json={"title": "test", "path": str(tmp_path / "p")}).json()["id"]
     from onsei.domain import Track
@@ -118,7 +123,7 @@ def test_prototype_import_preserves_edits_versions_and_is_idempotent(tmp_path, m
     from onsei import migrate_prototype as migration
 
     monkeypatch.setattr(migration, "ROOT", tmp_path)
-    monkeypatch.setattr(api, "REGISTRY", tmp_path / "workspace/index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "workspace/index.db")
     audio = tmp_path / "test.wav"
     with wave.open(str(audio), "w") as w:
         w.setparams((1, 2, 16000, 0, "NONE", ""))

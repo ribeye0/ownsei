@@ -1,4 +1,4 @@
-import type { ManagedModel } from "./ModelManager";
+import type { ManagedModel } from "./useModelCatalog";
 import type { AsrFilterOptions } from "./AsrFilterSettings";
 import type { ExecutionOptions } from "./ExecutionSettings";
 
@@ -17,7 +17,6 @@ export function missingProcessingModels(
     required.add(asr);
     if (filter.enabled || execution.vad_engine === "firered")
       required.add("firered-vad");
-    if (execution.vad_engine === "silero") required.add("silero-vad");
   }
   if (mode === "speech_translate") required.add("firered-vad");
   if (mode !== "transcribe") required.add(translation);

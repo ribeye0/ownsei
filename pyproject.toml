@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ownsei"
-version = "0.2.6"
-description = "Local Japanese audio transcription and Chinese subtitle translation"
+version = "0.3.0"
+description = "Local Japanese audio transcription and Chinese or English subtitle translation"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

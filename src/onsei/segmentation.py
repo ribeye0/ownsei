@@ -8,7 +8,7 @@ import sys
 import shutil
 from filelock import FileLock, Timeout
 from onsei import backend
-from onsei.models import model_dir, worker_env, SPEECH_FILES
+from onsei.models import model_dir, worker_env
 from onsei.processes import stop_process
 from onsei.util import STATE, atomic_json, digest
 from onsei.vad_settings import normalize_settings
@@ -84,69 +84,40 @@ def regions(audio, directory, duration_ms, settings, progress):
                 "log_start": 0,
             }
         )
-        if engine == "firered":
-            command = [
-                sys.executable,
-                "-m",
-                "onsei.vad_worker",
-                str(audio),
-                "--model",
-                str(model_dir("firered-vad")),
-                "--output",
-                str(output),
-                "--settings",
-                str(request),
-                "--limit-ms",
-                str(duration_ms),
-            ]
-            env = worker_env()
-        else:
-            command = [
-                str(backend.binary("speech")),
-                "vad",
-                str(model_dir("silero-vad") / SPEECH_FILES["silero-vad"][0]),
-                "--device",
-                "CPU",
-                "--format",
-                "json",
-                "--threshold",
-                str(config["threshold"]),
-                "--speech-pad-ms",
-                str(config["pad_ms"]),
-                "--min-speech-duration-ms",
-                str(config["min_speech_ms"]),
-                "--min-silence-duration-ms",
-                str(config["min_silence_ms"]),
-                "--max-speech-duration-s",
-                str(config["max_region_ms"] / 1000),
-                str(audio),
-            ]
-            env = backend.environment("speech")
+        command = [
+            sys.executable,
+            "-m",
+            "onsei.vad_worker",
+            str(audio),
+            "--model",
+            str(model_dir("firered-vad")),
+            "--output",
+            str(output),
+            "--settings",
+            str(request),
+            "--limit-ms",
+            str(duration_ms),
+        ]
+        env = worker_env()
         with log.open("w") as file:
             process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=file, text=True)
             try:
-                lines = []
                 for line in process.stdout:
-                    lines.append(line)
-                    if engine == "firered":
-                        file.write(line)
-                        file.flush()
-                        progress(json.loads(line))
+                    file.write(line)
+                    file.flush()
+                    progress(json.loads(line))
                 if process.wait():
                     raise RuntimeError(f"{engine} VAD failed; see {log}\n{log.read_text()[-2000:]}")
-                if engine == "silero":
-                    atomic_json(output, json.loads("".join(lines)))
             finally:
                 stop_process(process)
     data = json.loads(output.read_text())
-    # Silero scans the PCM cache; cap it to this task's selected duration.
     values = [
         dict(r, end=min(r["end"], duration_ms / 1000))
         for r in data["regions"]
         if r["start"] < duration_ms / 1000
     ]
     validated = validate_regions(values, duration_ms)
-    if engine == "firered" and data.get("runtime") == "ncnn CPU" and retire_legacy_vad(STATE):
+    if data.get("runtime") == "ncnn CPU" and retire_legacy_vad(STATE):
         progress({"stage": "vad", "message": "已清理舊版 VAD Python 環境"})
     return validated, {
         "engine": engine,

@@ -38,7 +38,9 @@ def test_windows_process_identity_never_authorizes_reused_or_legacy_pid(tmp_path
     assert not processes.runner_owned({**job, "process_identity": "win:123.6"}, tmp_path)
     assert not processes.runner_owned({**job, "process_identity": None}, tmp_path)
     assert not processes.runner_owned({**job, "id": "other"}, tmp_path)
-    assert processes.spawn_options() == {"creationflags": 0x200}
+    monkeypatch.setattr(processes.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    monkeypatch.setattr(processes.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    assert processes.spawn_options() == {"creationflags": 0x08000200}
 
 
 def test_windows_cancellation_targets_only_the_worker_tree(monkeypatch):

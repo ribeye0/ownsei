@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 import errno
 import json
+import re
 from pathlib import Path, PureWindowsPath
 import sqlite3
 import stat
@@ -12,6 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from onsei.catalog import REGISTRY  # noqa: E402
+from onsei.console_text import console_language, console_text  # noqa: E402
 from onsei.project_paths import project_location  # noqa: E402
 from onsei.user_paths import config_dir, data_dir, download_cache, library_setting  # noqa: E402
 
@@ -25,9 +27,18 @@ BOOTSTRAP = {
     "scripts/uninstall.ps1",
     "src/onsei/__init__.py",
     "src/onsei/catalog.py",
+    "src/onsei/console_text.py",
     "src/onsei/project_paths.py",
     "src/onsei/user_paths.py",
 }
+
+
+# Removal can delete interface.json before the final status is printed.
+LANGUAGE = console_language()
+
+
+def message(traditional, english):
+    return console_text(traditional, english, language=LANGUAGE)
 
 
 def linked(path):
@@ -48,7 +59,9 @@ def safe_relative(name):
         or windows.root
         or any(part in {"", ".", ".."} or part.rstrip(" .") != part for part in name.split("/"))
     ):
-        raise ValueError(f"無效的檔案清單路徑：{name!r}")
+        raise ValueError(
+            message("無效的檔案清單路徑：{name!r}", "Invalid manifest path: {name!r}").format(name=name)
+        )
     return Path(name)
 
 
@@ -148,17 +161,30 @@ class Plan:
             meta = read_json(receipt)
             hashes = meta.get("sha256")
             if not isinstance(hashes, dict) or not hashes or not meta.get("repo"):
-                raise ValueError(f"模型紀錄無效：{receipt}")
+                raise ValueError(
+                    message("模型紀錄無效：{receipt}", "Invalid model receipt: {receipt}").format(
+                        receipt=receipt
+                    )
+                )
             if not all(
                 isinstance(h, str) and len(h) == 64 and all(c in "0123456789abcdef" for c in h)
                 for h in hashes.values()
             ):
-                raise ValueError(f"模型紀錄的雜湊無效：{receipt}")
+                raise ValueError(
+                    message(
+                        "模型紀錄的雜湊無效：{receipt}", "Invalid hash in model receipt: {receipt}"
+                    ).format(receipt=receipt)
+                )
             for name in hashes:
                 # Model manifests use flat filenames; include older model revisions.
                 relative = safe_relative(name)
                 if len(relative.parts) != 1:
-                    raise ValueError(f"模型紀錄含子路徑：{receipt}")
+                    raise ValueError(
+                        message(
+                            "模型紀錄含子路徑：{receipt}",
+                            "Unexpected subdirectory in model receipt: {receipt}",
+                        ).format(receipt=receipt)
+                    )
                 self.file(directory / relative)
             self.file(receipt, last=True)
             if directory.name == "firered-vad":
@@ -184,13 +210,23 @@ class Plan:
 def make_plan(root, extra):
     manifest = root / "manifest.json"
     if not manifest.is_file() or linked(manifest) or (root / ".git").exists():
-        raise ValueError("請從解壓後的 Ownsei 平台發布包執行解除安裝。")
+        raise ValueError(
+            message(
+                "請從解壓後的 Ownsei 平台發布包執行解除安裝。",
+                "Run the uninstaller from an extracted Ownsei release.",
+            )
+        )
     files = read_json(manifest)["files"]
     if not {"release.json", "src/onsei/cli.py", "pyproject.toml"} <= files.keys():
-        raise ValueError("無法辨識 Ownsei 發布清單。")
+        raise ValueError(message("無法辨識 Ownsei 發布清單。", "Unrecognized Ownsei release manifest."))
     plan = Plan(root)
     if not plan.allowed(manifest):
-        raise ValueError("安裝路徑位於受保護的專案或連結下，無法安全移除。")
+        raise ValueError(
+            message(
+                "安裝路徑位於受保護的專案或連結下，無法安全移除。",
+                "The installation is inside a protected project or linked directory. Removal stopped.",
+            )
+        )
     for name in [*files, "manifest.json"]:
         relative = safe_relative(name)
         path = root / relative
@@ -216,17 +252,25 @@ def make_plan(root, extra):
     for location in extra:
         path = Path(location).expanduser()
         if not path.is_absolute() or ".." in path.parts:
-            raise ValueError(f"模型庫需要絕對路徑：{location}")
+            raise ValueError(
+                message(
+                    "模型庫需要絕對路徑：{location}",
+                    "The model library requires an absolute path: {location}",
+                ).format(location=location)
+            )
         libraries.add(path)
         caches.add(download_cache(path))
     for path in sorted(libraries):
         if path.exists() or path not in standard:
-            print(f"模型庫    {path}" + ("" if path.is_dir() else "  （無法存取，本次略過）"))
+            print(
+                message("模型庫    {path}", "Model library    {path}").format(path=path)
+                + ("" if path.is_dir() else message("  （無法存取，本次略過）", "  (unavailable, skipping)"))
+            )
         plan.library(path)
         if path in standard:
             plan.empty(path)
     for cache in sorted(caches):
-        print(f"下載快取  {cache}")
+        print(message("下載快取  {cache}", "Download cache   {cache}").format(cache=cache))
         for child in ("hub", "xet"):
             plan.tree(cache / child)
         for model in REGISTRY:
@@ -243,6 +287,9 @@ def make_plan(root, extra):
             if owner == str(root / ".tools"):
                 plan.file(uv_receipt)
                 plan.empty(uv_receipt.parent)
+    for backup in config.glob("interface.invalid-*.json"):
+        if re.fullmatch(r"interface\.invalid-[0-9a-f]{32}\.json", backup.name):
+            plan.file(backup)
     for name in ("interface.json", "global-preferences.json"):
         plan.file(config / name)
         plan.file(config / (name + ".lock"))
@@ -260,7 +307,7 @@ def make_plan(root, extra):
     for archive in archives:
         relative = safe_relative(archive)
         if len(relative.parts) != 1:
-            raise ValueError("無效的引擎檔名")
+            raise ValueError(message("無效的引擎檔名", "Invalid engine filename"))
         for suffix in ("", ".assembling", ".parts", ".parts-8m"):
             plan.tree(root / "downloads" / (archive + suffix))
     plan.empty(root / "downloads")
@@ -285,7 +332,12 @@ def ensure_idle():
         if proc.info["username"] != user:
             continue
         if "serve" in args and any(Path(a).name.lower() in {"ownsei", "ownsei.exe"} for a in args):
-            raise ValueError(f"請先關閉 Ownsei 後端（PID {proc.pid}）。")
+            raise ValueError(
+                message(
+                    "請先關閉 Ownsei 後端（PID {proc.pid}）。",
+                    "Stop the Ownsei server (PID {proc.pid}) first.",
+                ).format(proc=proc)
+            )
         if "-m" in args:
             module = args[args.index("-m") + 1 :][:1]
             if module and module[0] in {
@@ -294,7 +346,12 @@ def ensure_idle():
                 "onsei.modelmanager",
                 "onsei.importjobs",
             }:
-                raise ValueError(f"請先關閉 Ownsei 後端與任務（PID {proc.pid}），再重新執行。")
+                raise ValueError(
+                    message(
+                        "請先關閉 Ownsei 後端與任務（PID {proc.pid}），再重新執行。",
+                        "Stop the Ownsei server and jobs (PID {proc.pid}), then run the uninstaller again.",
+                    ).format(proc=proc)
+                )
 
 
 def remove(plan):
@@ -302,7 +359,7 @@ def remove(plan):
         for name in plan[key]:
             path = Path(name)
             if any(linked(p) for p in path.parents):
-                raise ValueError(f"路徑已變更：{path}")
+                raise ValueError(message("路徑已變更：{path}", "Path changed: {path}").format(path=path))
             if key != "directories":
                 path.unlink(missing_ok=True)
             else:
@@ -316,16 +373,39 @@ def remove(plan):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="移除 Ownsei 發布版，保留 workspace。")
-    parser.add_argument("--dry-run", action="store_true", help="顯示待刪檔案")
-    parser.add_argument("--yes", action="store_true", help="略過互動確認")
-    parser.add_argument("--models-dir", action="append", default=[], help="額外清理曾使用的模型庫，可重複")
+    parser = argparse.ArgumentParser(
+        description=message(
+            "移除 Ownsei 發布版，保留 workspace。", "Uninstall an Ownsei release and keep the workspace."
+        )
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help=message("顯示待刪檔案", "List the files that would be removed")
+    )
+    parser.add_argument(
+        "--yes", action="store_true", help=message("略過互動確認", "Skip the confirmation prompt")
+    )
+    parser.add_argument(
+        "--models-dir",
+        action="append",
+        default=[],
+        help=message(
+            "額外清理曾使用的模型庫，可重複", "Also clean a previously used model library (repeatable)"
+        ),
+    )
     parser.add_argument("--windows-plan", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    print(f"Ownsei 解除安裝\n程式      {ROOT}\n保留      {ROOT / 'workspace'}\n全局設定  {config_dir()}")
+    print(
+        message(
+            "Ownsei 解除安裝\n程式      {root}\n保留      {workspace}\n全局設定  {config}",
+            "Ownsei uninstall\nInstallation     {root}\nKeep workspace   {workspace}\nShared settings  {config}",
+        ).format(root=ROOT, workspace=ROOT / "workspace", config=config_dir())
+    )
     plan = make_plan(ROOT, args.models_dir).ordered()
     print(
-        f"待移除 {len(plan['files']) + len(plan['last'])} 個檔案。全局設定與模型也供同一帳號的其他 Ownsei 安裝使用。"
+        message(
+            "待移除 {count} 個檔案。全局設定與模型也供同一帳號的其他 Ownsei 安裝使用。",
+            "{count} files will be removed. Other Ownsei installations under this account also use these settings and models.",
+        ).format(count=len(plan["files"]) + len(plan["last"]))
     )
     if args.dry_run:
         for key in ("files", "last"):
@@ -333,21 +413,36 @@ def main():
                 print(name)
         return
     ensure_idle()
-    if not args.yes and input("確定移除？輸入 DELETE 繼續，其餘取消：").strip() != "DELETE":
-        print("已取消。")
+    if (
+        not args.yes
+        and input(
+            message(
+                "確定移除？輸入 DELETE 繼續，其餘取消：",
+                "Type DELETE to uninstall, or press Enter to cancel: ",
+            )
+        ).strip()
+        != "DELETE"
+    ):
+        print(message("已取消。", "Uninstall cancelled."))
         return
     ensure_idle()
     if args.windows_plan:
         args.windows_plan.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
     elif sys.platform == "win32":
-        raise ValueError("請使用 Uninstall.cmd，以便退出 Python 後移除執行環境。")
+        raise ValueError(
+            message(
+                "請使用 Uninstall.cmd，以便退出 Python 後移除執行環境。",
+                "Run Uninstall.cmd so the runtime can be removed after Python exits.",
+            )
+        )
     else:
+        done = message("Ownsei 移除完成。", "Ownsei uninstalled.")
         remove(plan)
-        print("Ownsei 移除完成。")
+        print(done)
 
 
 if __name__ == "__main__":
     try:
         main()
     except (OSError, EOFError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
-        sys.exit(f"未完成移除：{exc}")
+        sys.exit(message("未完成移除：{exc}", "Uninstall did not finish: {exc}").format(exc=exc))

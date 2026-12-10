@@ -1,5 +1,5 @@
 import { readPreference, writePreference } from "./interfacePreferences";
-import { t as ui } from "./i18n";
+import { t as ui, countLabel, languageName } from "./i18n";
 import {
   useEffect,
   useMemo,
@@ -32,9 +32,10 @@ type Props = {
   source: string;
   projectTitle: string;
   versionLabel: string;
+  targetLanguage: string;
   cues: PlaybackCue[];
   audioRef: RefObject<HTMLAudioElement | null>;
-  now: number;
+  subtitleTime: number;
   onTime: (seconds: number) => void;
   followPlayback: boolean;
   onFollowPlayback: (value: boolean) => void;
@@ -62,9 +63,10 @@ export function AudioPlayer({
   source,
   projectTitle,
   versionLabel,
+  targetLanguage,
   cues,
   audioRef,
-  now,
+  subtitleTime,
   onTime,
   segmentEnd,
   onSegmentEnd,
@@ -76,6 +78,7 @@ export function AudioPlayer({
   followPlayback: follow,
   onFollowPlayback,
 }: Props) {
+  const [now, setNow] = useState(0);
   const [playlist, setPlaylist] = useState(false),
     [trackQuery, setTrackQuery] = useState("");
   const trackIndex = tracks.findIndex((t) => t.id === track.id);
@@ -122,7 +125,7 @@ export function AudioPlayer({
     toggleRef = useRef<() => void>(() => {});
   closeRef.current = onExpanded;
   const position = seekPosition(scrub ?? now, duration);
-  const subtitles = useMemo(() => currentSubtitles(cues, now), [cues, now]);
+  const subtitles = useMemo(() => currentSubtitles(cues, subtitleTime), [cues, subtitleTime]);
   const activeId = subtitles.ids[0];
   useEffect(() => {
     const media = audioRef.current;
@@ -140,7 +143,10 @@ export function AudioPlayer({
             { length: value.length },
             (_, i) => `${value.start(i).toFixed(2)}–${value.end(i).toFixed(2)}`,
           ).join(",") || "none";
-        const line = `${new Date().toISOString()} ${message} time=${media.currentTime.toFixed(3)} paused=${media.paused} seeking=${media.seeking} ready=${media.readyState} network=${media.networkState} preload=${media.preload} source=${media.currentSrc || media.getAttribute("src")} route=${gain.state} volume=${media.volume} muted=${media.muted} rate=${media.playbackRate} buffered=[${ranges(media.buffered)}] seekable=[${ranges(media.seekable)}]`;
+        // WebKitGTK may cache the current position as the duration if seekable is
+        // queried before metadata arrives. Diagnostics must not prime that cache.
+        const knownDuration = media.readyState >= 1 && Number.isFinite(media.duration) && media.duration > 0;
+        const line = `${new Date().toISOString()} ${message} time=${media.currentTime.toFixed(3)} paused=${media.paused} seeking=${media.seeking} ready=${media.readyState} network=${media.networkState} preload=${media.preload} source=${media.currentSrc || media.getAttribute("src")} route=${gain.state} volume=${media.volume} muted=${media.muted} rate=${media.playbackRate} buffered=[${knownDuration ? ranges(media.buffered) : "pending"}] seekable=[${knownDuration ? ranges(media.seekable) : "pending"}]`;
         setDiagnostics((previous) => [...previous.slice(-119), line]);
       },
     );
@@ -249,6 +255,7 @@ export function AudioPlayer({
   function sync() {
     const media = audioRef.current;
     if (!media) return;
+    setNow(media.currentTime);
     onTime(media.currentTime);
     if (
       segmentRef.current !== null &&
@@ -266,6 +273,7 @@ export function AudioPlayer({
     onSegmentEnd(null);
     const next = seekPosition(seconds, duration);
     transportRef.current?.seek(next);
+    setNow(next);
     onTime(next);
   }
   function toggle() {
@@ -672,9 +680,9 @@ export function AudioPlayer({
                 </p>
               </div>
               <div>
-                <span>{ui("中文字幕")}</span>
-                <p className="zh" lang="zh-Hant">
-                  {subtitles.zh}
+                <span>{languageName(targetLanguage)}</span>
+                <p className="zh" lang={targetLanguage}>
+                  {subtitles.translated_text}
                 </p>
               </div>
             </div>
@@ -731,8 +739,7 @@ export function AudioPlayer({
             >
               <summary>
                 {ui("雙語逐字稿 / ")}
-                {cues.length}
-                {ui(" 句")}
+                {countLabel(cues.length, "cues")}
               </summary>
               <div className="player-script-tools">
                 <small>{ui("點擊句段跳至該時間；使用目前選定的版本")}</small>
@@ -775,8 +782,8 @@ export function AudioPlayer({
                     <span className="ja" lang="ja">
                       {c.ja || ""}
                     </span>
-                    <span className="zh" lang="zh-Hant">
-                      {c.zh || ""}
+                    <span className="zh" lang={targetLanguage}>
+                      {c.translated_text || ""}
                     </span>
                   </button>
                 ))}

@@ -1,6 +1,6 @@
 """Persist independent translation results for each Japanese transcript.
 
-Japanese text/timing/revisions remain in cues. Chinese edits and inference belong
+Japanese text/timing/revisions remain in cues. Translated edits and inference belong
 only to a selected translation version; legacy data is migrated losslessly.
 """
 
@@ -8,14 +8,12 @@ from __future__ import annotations
 
 import json
 import shutil
-import sqlite3
 import time
 import uuid
-from contextlib import closing
 from pathlib import Path
 
 from onsei.domain import Cue
-from onsei.translation_records import batch_records, expand_payload, store_payload, translation_values
+from onsei.translation_records import apply_translation_result, batch_records, expand_payload, store_payload, translation_values
 from onsei.translation_contract import polluted
 from onsei.translation_runs import TranslationRuns, run_summary
 
@@ -33,142 +31,41 @@ def timing_metadata(source):
     }
 
 
+def transcript_summaries(db, track_id):
+    versions = []
+    for version, created_at, estimated, count, raw in db.execute(
+        """SELECT v.version, v.created_at, v.estimated,
+                  (SELECT count(*) FROM cues c WHERE c.track_id=v.track_id AND c.version=v.version),
+                  (SELECT payload FROM cues c WHERE c.track_id=v.track_id AND c.version=v.version
+                   ORDER BY ordinal LIMIT 1)
+           FROM transcript_versions v WHERE v.track_id=? ORDER BY v.rowid DESC""",
+        (track_id,),
+    ):
+        if not count:
+            continue
+        source = Cue.model_validate_json(raw).provenance
+        versions.append(
+            {
+                "version": version,
+                "created_at": created_at,
+                "created_at_estimated": bool(estimated),
+                "cues": count,
+                "model": source.get("model", "imported"),
+                "processed_duration_ms": source.get("processed_duration_ms"),
+                "limit_ms": source.get("limit_ms"),
+                "extra_alignment": source.get("extra_alignment", False),
+                "use_vad": source.get("vad", {}).get("active", False),
+                **timing_metadata(source),
+                "vad_fallback": bool(source.get("vad", {}).get("fallback")),
+            }
+        )
+    return versions
+
+
 class VersionStore(TranslationRuns):
-    def migrate_versions(self):
-        with self.db() as db:
-            if db.execute("PRAGMA user_version").fetchone()[0] < 2:
-                if db.execute("SELECT COUNT(*) FROM cues").fetchone()[0]:
-                    backup = self.path / "project-before-versions.db"
-                    if not backup.exists():
-                        temporary = backup.with_suffix(".tmp.db")
-                        with closing(sqlite3.connect(temporary)) as target:
-                            db.backup(target)
-                        temporary.replace(backup)
-                db.execute("BEGIN IMMEDIATE")
-                for statement in """
-                    CREATE TABLE IF NOT EXISTS translation_versions(
-                        id TEXT PRIMARY KEY, track_id TEXT, version TEXT, model TEXT, created_at REAL);
-                    CREATE TABLE IF NOT EXISTS translation_cues(
-                        result_id TEXT, cue_id TEXT, payload TEXT, PRIMARY KEY(result_id,cue_id));
-                    CREATE TABLE IF NOT EXISTS active_translations(
-                        track_id TEXT, version TEXT, result_id TEXT, PRIMARY KEY(track_id,version));
-                """.split(";"):
-                    if statement.strip():
-                        db.execute(statement)
-                for row in db.execute("SELECT DISTINCT track_id,version FROM cues").fetchall():
-                    self._capture_legacy(db, row[0], row[1], compact=False)
-                db.execute("PRAGMA user_version=2")
-            if db.execute("PRAGMA user_version").fetchone()[0] < 3:
-                backup = self.path / "project-before-result-times.db"
-                # End the legacy migration transaction before SQLite backup.
-                db.commit()
-                if not backup.exists():
-                    with closing(sqlite3.connect(backup)) as target:
-                        db.backup(target)
-                db.execute("""CREATE TABLE IF NOT EXISTS transcript_versions(
-                    track_id TEXT, version TEXT, created_at REAL, estimated INTEGER,
-                    PRIMARY KEY(track_id,version))""")
-                rows = db.execute("""SELECT track_id,version,MIN(rowid) AS insertion_order
-                    FROM cues GROUP BY track_id,version ORDER BY insertion_order""").fetchall()
-                for track_id, version, _ in rows:
-                    raw = db.execute(
-                        "SELECT payload FROM cues WHERE track_id=? AND version=?", (track_id, version)
-                    ).fetchall()
-                    files = []
-                    for (payload,) in raw:
-                        provenance = json.loads(payload).get("provenance", {})
-                        cache = (
-                            provenance.get("alignment_diagnostic", {}).get("cache_file")
-                            if provenance.get("extra_alignment")
-                            else provenance.get("chunk", {}).get("output")
-                        )
-                        if cache:
-                            path = Path(cache)
-                            if path.is_file() and path.resolve().is_relative_to(
-                                (self.path / "cache").resolve()
-                            ):
-                                files.append(path.stat().st_mtime)
-                    db.execute(
-                        "INSERT OR IGNORE INTO transcript_versions VALUES (?,?,?,?)",
-                        (track_id, version, max(files) if files else None, 1),
-                    )
-                db.execute("PRAGMA user_version=3")
-            if db.execute("PRAGMA user_version").fetchone()[0] < 4:
-                db.commit()
-                backup = self.path / "project-before-translation-runs.db"
-                if not backup.exists():
-                    temporary = backup.with_suffix(".tmp.db")
-                    with closing(sqlite3.connect(temporary)) as target:
-                        db.backup(target)
-                    temporary.replace(backup)
-                db.execute("BEGIN IMMEDIATE")
-                db.execute(
-                    "CREATE TABLE IF NOT EXISTS translation_runs(result_id TEXT PRIMARY KEY, payload TEXT NOT NULL)"
-                )
-                db.execute("PRAGMA user_version=4")
-
-            if db.execute("PRAGMA user_version").fetchone()[0] < 5:
-                db.commit()
-                db.execute("BEGIN IMMEDIATE")
-                db.execute("""CREATE TABLE IF NOT EXISTS translation_batches(
-                    result_id TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL,
-                    PRIMARY KEY(result_id,id)) WITHOUT ROWID""")
-                db.execute("""CREATE TRIGGER IF NOT EXISTS delete_translation_batches AFTER DELETE ON translation_versions
-                    BEGIN DELETE FROM translation_batches WHERE result_id=OLD.id; END""")
-                for (result,) in db.execute("SELECT id FROM translation_versions").fetchall():
-                    # Capture the small list of IDs before rewriting any variable-size rows.
-                    ids = db.execute(
-                        "SELECT cue_id FROM translation_cues WHERE result_id=?", (result,)
-                    ).fetchall()
-                    for (cue_id,) in ids:
-                        raw = db.execute(
-                            "SELECT payload FROM translation_cues WHERE result_id=? AND cue_id=?",
-                            (result, cue_id),
-                        ).fetchone()[0]
-                        value = json.loads(raw)
-                        if value.get("translation"):
-                            db.execute(
-                                "UPDATE translation_cues SET payload=? WHERE result_id=? AND cue_id=?",
-                                (store_payload(db, result, value), result, cue_id),
-                            )
-                db.execute("PRAGMA user_version=5")
-                db.commit()
-                # Vacated pages are reusable even if there is too little room to compact the file.
-                pages = db.execute("PRAGMA page_count").fetchone()[0]
-                free = db.execute("PRAGMA freelist_count").fetchone()[0]
-                page_size = db.execute("PRAGMA page_size").fetchone()[0]
-                if free > pages // 4 and shutil.disk_usage(self.path).free > pages * page_size * 2:
-                    db.execute("VACUUM")
-
     def transcript_versions(self, track_id):
         with self.db() as db:
-            rows = db.execute(
-                """SELECT version,created_at,estimated FROM transcript_versions
-                WHERE track_id=? ORDER BY rowid DESC""",
-                (track_id,),
-            ).fetchall()
-        results = []
-        for version, created_at, estimated in rows:
-            cues = self.cues(track_id, version)
-            if not cues:
-                continue
-            source = cues[0].provenance
-            results.append(
-                {
-                    "version": version,
-                    "cues": len(cues),
-                    "created_at": created_at,
-                    "created_at_estimated": bool(estimated),
-                    "model": source.get("model", "imported"),
-                    "processed_duration_ms": source.get("processed_duration_ms"),
-                    "limit_ms": source.get("limit_ms"),
-                    "extra_alignment": source.get("extra_alignment", False),
-                    "use_vad": source.get("vad", {}).get("active", False),
-                    **timing_metadata(source),
-                    "vad_fallback": bool(source.get("vad", {}).get("fallback")),
-                }
-            )
-        return results
+            return transcript_summaries(db, track_id)
 
     @staticmethod
     def _active_translation(db, track_id, version):
@@ -275,23 +172,12 @@ class VersionStore(TranslationRuns):
                     ).fetchone()
                     value["translation"] = json.loads(batch[0])
             else:
-                value = {"zh_auto": None, "zh_override": None, "translation_status": "pending"}
-            for key in ZH_FIELDS:
-                setattr(cue, key, value[key])
-            cue.provenance.pop("translation", None)
-            if value.get("translation"):
-                cue.provenance["translation"] = value["translation"]
-            cue.provenance["translation_version"] = active
-            cue.provenance.pop("training", None)
-            if value.get("training"):
-                cue.provenance["training"] = value["training"]
-            cue.review_flags += value.get("translation_flags", [])
-            if value.get("review"):
-                cue.provenance["review"] = value["review"]
+                value = {}
+            apply_translation_result(cue, active, value)
         return cue
 
     def read_version_cues(self, db, raws, *, compact=False):
-        """Attach the selected Chinese result once per transcript, within the caller's transaction."""
+        """Attach the selected translation once per transcript, within the caller's transaction."""
         cues = [Cue.model_validate_json(raw) for raw in raws]
         if not cues:
             return []
@@ -303,21 +189,7 @@ class VersionStore(TranslationRuns):
             return cues
         values = translation_values(db, active, diagnostics=not compact)
         for cue in cues:
-            value = values.get(
-                cue.id, {"zh_auto": None, "zh_override": None, "translation_status": "pending"}
-            )
-            for key in ZH_FIELDS:
-                setattr(cue, key, value[key])
-            cue.provenance.pop("translation", None)
-            if not compact and value.get("translation"):
-                cue.provenance["translation"] = value["translation"]
-            cue.provenance["translation_version"] = active
-            cue.provenance.pop("training", None)
-            if not compact and value.get("training"):
-                cue.provenance["training"] = value["training"]
-            cue.review_flags += value.get("translation_flags", [])
-            if not compact and value.get("review"):
-                cue.provenance["review"] = value["review"]
+            apply_translation_result(cue, active, values.get(cue.id, {}), compact=compact)
         return cues
 
     def _write_version_cue(self, db, cue):

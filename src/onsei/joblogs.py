@@ -33,6 +33,8 @@ def stream_log(store: Store, job: dict):
             "status",
             "message",
             "created_at",
+            "launch_requested_at",
+            "pid",
             "started_at",
             "finished_at",
             "options",

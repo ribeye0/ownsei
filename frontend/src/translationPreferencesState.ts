@@ -1,4 +1,4 @@
-export type TargetLanguage = "zh-Hant" | "zh-Hans";
+export type TargetLanguage = "zh-Hant" | "zh-Hans" | "en";
 export type StyleVariants = Record<TargetLanguage, string>;
 export type TranslationPreferences = {
     target_language: TargetLanguage;

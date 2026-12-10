@@ -35,21 +35,28 @@ def release_offer(client, current, target):
         raise ValueError("找不到正式版本")
     if version_key(latest) <= version_key(current) or target is None:
         return {"version": latest}
-    suffix = ".zip" if target.startswith("windows-") else ".tar.gz"
-    name = f"ownsei-{latest}-{target}{suffix}"
     assets = {a["name"]: a for a in release["assets"] if a.get("state") == "uploaded"}
-    if name not in assets:
+    if target == "desktop-windows":
+        names = [f"Ownsei-{latest}-windows-x64-vulkan-setup.exe", f"Ownsei_{latest}_x64-setup.exe"]
+    elif target == "desktop-linux":
+        names = [f"Ownsei-{latest}-linux-x64-vulkan.AppImage", f"Ownsei_{latest}_amd64.AppImage"]
+    else:
+        suffix = ".zip" if target.startswith("windows-") else ".tar.gz"
+        names = [f"ownsei-{latest}-{target}{suffix}"]
+    name = next((n for n in names if n in assets), None)
+    if name is None:
         raise ValueError("此版本尚未提供對應平台的更新包")
     item = assets[name]
     digest = (item.get("digest") or "").removeprefix("sha256:")
-    if not re.fullmatch("[0-9a-f]{64}", digest) and "SHA256SUMS" in assets:
-        checksum = client.get(asset_url(assets["SHA256SUMS"]["id"]), headers=headers(True))
+    checksums = assets.get("SHA256SUMS") or assets.get("SHA256SUMS.txt")
+    if not re.fullmatch("[0-9a-f]{64}", digest) and checksums:
+        checksum = client.get(asset_url(checksums["id"]), headers=headers(True))
         checksum.raise_for_status()
         digest = next(
             (
                 line.split()[0]
                 for line in checksum.text.splitlines()
-                if len(line.split()) == 2 and line.split()[1] == name
+                if len(line.split()) == 2 and line.split()[1].removeprefix("*") == name
             ),
             "",
         )
@@ -77,15 +84,15 @@ def error_text(exc):
 
 
 class Updater:
-    def __init__(self, root):
+    def __init__(self, root, *, desktop_target=None, cache=None):
         self.root = root
-        self.cache = update_dir(root)
+        self.cache = cache if cache is not None else update_dir(root)
         self.lock = threading.RLock()
         release = root / "release.json"
         meta = read(release) if release.is_file() else {}
         self.current = meta.get("version") or version("ownsei")
-        self.target = target_of(meta) if meta else None
-        self.managed = bool(self.target and os.environ.get("OWNSEI_UPDATE_LAUNCHER"))
+        self.target = desktop_target or (target_of(meta) if meta else None)
+        self.managed = bool(desktop_target or (self.target and os.environ.get("OWNSEI_UPDATE_LAUNCHER")))
         self.offer = {}
         self.state = {
             "phase": "idle",

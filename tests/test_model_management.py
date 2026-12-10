@@ -1,6 +1,8 @@
 """Model jobs, progress, dependency preparation and conservative deletion."""
 
 import json
+import subprocess
+import sys
 import time
 import threading
 
@@ -28,6 +30,17 @@ def local(tmp_path, monkeypatch):
         vad_worker, "HASHES", {k: hashlib.sha256(b"weights").hexdigest() for k in vad_worker.HASHES}
     )
     return tmp_path
+
+
+def test_model_catalog_does_not_load_inference_libraries(tmp_path, monkeypatch):
+    monkeypatch.setenv("ONSEI_ROOT", str(tmp_path))
+    monkeypatch.setenv("OWNSEI_RUNTIME_STATE", str(tmp_path / "state"))
+    # The desktop UI fetches the catalog while the first project is being created.
+    subprocess.run(
+        [sys.executable, "-c", "import sys; from onsei.modelmanager import catalog; "
+         "assert catalog()['models']; assert 'numpy' not in sys.modules"],
+        check=True, timeout=15,
+    )
 
 
 def install_receipt(name):
@@ -329,7 +342,11 @@ def test_model_routes_and_same_origin_guard(local, monkeypatch):
     import onsei.api as api
 
     client = TestClient(api.app, base_url="http://127.0.0.1")
-    assert client.get("/api/models").status_code == 200
+    catalog = {row["id"] for row in client.get("/api/models").json()["models"]}
+    assert "firered-vad" in catalog
+    for retired in ("qwen3.5-4b-names", "silero-vad"):
+        assert retired not in catalog
+        assert client.post("/api/models/download", json={"models": [retired]}).status_code == 422
     assert client.post("/api/models/download", json={"models": ["unknown"]}).status_code == 422
     assert client.delete("/api/models/unknown").status_code == 422
     assert (
@@ -435,6 +452,7 @@ def test_optional_s2tt_waits_for_haas_when_requested_together(local, monkeypatch
     from unittest.mock import Mock
 
     monkeypatch.setattr(manager.subprocess, "Popen", Mock(return_value=Mock(pid=123)))
+    monkeypatch.setattr(manager, "_watch_worker", lambda *_: None)
     states = manager.start_download([models.DEFAULT_ASR, models.S2TT_MODEL])
     speech = next(state for state in states if state["model"] == models.S2TT_MODEL)
     assert speech["wait_for_haas"]
@@ -453,3 +471,42 @@ def test_optional_s2tt_waits_for_haas_when_requested_together(local, monkeypatch
     monkeypatch.setattr(models, "prepare", lambda name, progress: events.append(name))
     manager.worker(models.S2TT_MODEL, speech["id"])
     assert events == ["running", "completed", models.S2TT_MODEL]
+
+
+def test_slow_worker_is_visible_and_cannot_be_queued_twice(local, monkeypatch):
+    from unittest.mock import Mock
+    name = "firered-vad"
+    spawn = Mock(return_value=Mock(pid=4242))
+    monkeypatch.setattr(manager.subprocess, "Popen", spawn)
+    monkeypatch.setattr(manager, "_watch_worker", lambda *_: None)
+    monkeypatch.setattr(manager, "process_identity", lambda pid: "created:4242")
+    monkeypatch.setattr(manager, "alive", lambda state: state.get("pid") == 4242)
+    state, = manager.start_download([name])
+    state["started_at"] -= 60
+    atomic_json(manager.paths(name)[1], state)
+    assert manager.read_job(name)["status"] == "queued"
+    assert manager.start_download([name])[0]["id"] == state["id"]
+    spawn.assert_called_once()
+    assert "Starting model worker" in manager.job_log(name)
+    assert manager.cancel_download(name)["status"] == "cancelled"
+    manager.worker(name, state["id"])
+    assert manager.read_job(name)["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("status", ["queued", "interrupted", "completed", "cancelled", "failed"])
+def test_worker_exit_preserves_terminal_results(local, status):
+    from unittest.mock import Mock
+    name = "firered-vad"
+    state = job(name, status=status)
+    path = manager.paths(name)[1]
+    process = Mock()
+    process.wait.return_value = 27
+    manager._watch_worker(process, path, "not-the-current-job")
+    assert json.loads(path.read_bytes()) == state
+    manager._watch_worker(process, path, state["id"])
+    saved = json.loads(path.read_bytes())
+    if status in ("queued", "interrupted"):
+        assert saved["status"] == "failed" and "27" in saved["error"]
+        assert "exit code 27" in manager.job_log(name)
+    else:
+        assert saved == state

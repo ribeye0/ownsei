@@ -42,6 +42,12 @@ def open_library():
     if library_setting().exists() and not root.is_dir():
         raise ValueError("模型庫無法使用，請連接磁碟或更換位置")
     root.mkdir(parents=True, exist_ok=True)
+    return open_directory(root)
+
+
+def open_directory(root):
+    if not root.is_dir():
+        raise ValueError("Directory is unavailable")
     if sys.platform == "win32":
         os.startfile(str(root))
     else:

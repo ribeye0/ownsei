@@ -2,7 +2,7 @@ name: Publish Vulkan release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v0.2.*']
 
 permissions:
   contents: write

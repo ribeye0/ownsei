@@ -1,3 +1,5 @@
+import { WorkspacePicker } from "./WorkspacePicker";
+import {desktop} from "./desktop";
 import {useEffect, useState} from "react";
 import {api} from "./api";
 import {Modal} from "./Modal";
@@ -47,6 +49,7 @@ export function AboutDialog({onClose, version, draftDirty}: {onClose: () => void
       setStatus(await api<Update>("/update/" + name, "POST", {}));
     } catch (e) {
       setError(ui(e instanceof Error ? e.message : String(e)));
+      try { setStatus(await api<Update>("/update")); } catch { /* Keep the action error. */ }
     } finally {
       setSending(false);
     }
@@ -54,7 +57,7 @@ export function AboutDialog({onClose, version, draftDirty}: {onClose: () => void
   const active = phase === "checking" || phase === "downloading" || phase === "installing";
   return <Modal title={ui("關於 Ownsei")} onClose={onClose} busy={phase === "installing"} className="about-dialog">
     <div><b>Ownsei v{version}</b>
-      <p>{ui("在本機將日語音聲轉錄為日文逐字稿，翻譯成中文字幕，並依原音校對與匯出。")}</p>
+      <p>{ui("在本機將日語音聲轉錄為日文逐字稿，翻譯成中文或英文字幕，並依原音校對與匯出。")}</p>
     </div>
     <div role="status">
       {phase === "checking" && ui("正在檢查更新…")}
@@ -69,6 +72,7 @@ export function AboutDialog({onClose, version, draftDirty}: {onClose: () => void
       {phase === "installing" && ui("正在安裝並重新啟動，完成後將重新載入頁面。")}
     </div>
     {(error || status?.error) && <p role="alert">{error || ui(status!.error)}</p>}
+    {desktop && <WorkspacePicker/>}
     <div className="manager-actions">
       <button type="button" disabled={sending || active || !status} onClick={() => void action("check")}>{ui("檢查更新")}</button>
       {status && phase === "available" && status.managed &&

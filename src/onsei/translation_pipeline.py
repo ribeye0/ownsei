@@ -3,8 +3,8 @@
 from contextlib import ExitStack
 import time
 
-from onsei.catalog import S2TT_MODEL
-from onsei.models import DEFAULT_NAMES, REGISTRY, TRANSLATION_MODELS
+from onsei.catalog import S2TT_MODEL, require_translation_target
+from onsei.models import REGISTRY, TRANSLATION_MODELS
 from onsei.inference import Llama
 from onsei.translation import translate
 from onsei.translation_config import model_config, model_prompt_version
@@ -44,6 +44,7 @@ def process_translation(
         settings["translation_options"] = translation_options
     settings["translation_options"] = resolve_options(settings, model)
     settings.update(pin_translation_settings(settings))
+    require_translation_target(model, settings["target_language"])
     if settings.get("audio_only"):
         from onsei.s2tt_bundle import require_audio_only
 
@@ -57,28 +58,25 @@ def process_translation(
         raise ValueError("翻譯設定或 prompt 已更新，請另建翻譯")
     identity = None
     stack = ExitStack()
-    current, current_model = None, None
+    current = None
     started = time.monotonic()
 
-    def engine_for(name):
-        nonlocal stack, current, current_model
-        if current_model != name:
-            stack.close()
-            stack = ExitStack()
-            directory = store.path / "cache" / track_id / "pipeline" / name
+    def get_engine():
+        nonlocal current
+        if current is None:
+            directory = store.path / "cache" / track_id / "pipeline" / model
             log = directory / "llama.log"
             progress(
                 {
                     "stage": "translation",
                     "log_source": str(log),
                     "log_start": log.stat().st_size if log.exists() else 0,
-                    "message": f"載入 {name}",
+                    "message": f"載入 {model}",
                 }
             )
             current = stack.enter_context(
-                Llama(name, directory, translation_options=settings["translation_options"])
+                Llama(model, directory, translation_options=settings["translation_options"])
             )
-            current_model = name
         return current
 
     class EngineHandle:
@@ -86,29 +84,24 @@ def process_translation(
             self.model = name
 
         def generate(self, data):
-            return engine_for(self.model).generate(data)
+            return get_engine().generate(data)
 
         def complete_json(self, *args, **kwargs):
-            return engine_for(self.model).complete_json(*args, **kwargs)
-
-        def name_engine(self):
-            from onsei.modelmanager import installed
-
-            return EngineHandle(DEFAULT_NAMES) if installed(DEFAULT_NAMES) else self
+            return get_engine().complete_json(*args, **kwargs)
 
         @property
         def config(self):
             return model_config(self.model, settings)
 
         def record(self, *args, **kwargs):
-            if current_model == self.model:
+            if current is not None:
                 current.record(*args, **kwargs)
 
         def execution_metadata(self):
-            return engine_for(self.model).execution_metadata()
+            return get_engine().execution_metadata()
 
         def reject(self, error):
-            return engine_for(self.model).reject(error)
+            return get_engine().reject(error)
 
     try:
         identity = store.new_translation_run(

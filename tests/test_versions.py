@@ -102,7 +102,7 @@ def test_legacy_migration_backs_up_raw_and_preserves_override(store):
 
 
 def test_version_api_protects_running_jobs_and_scope(store, tmp_path, monkeypatch):
-    monkeypatch.setattr(service, "REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
     client = TestClient(service.app, base_url="http://127.0.0.1")
     p = client.post("/api/projects", json={"title": "版本驗證", "path": str(store.path)}).json()["id"]
     index = populate(store, "index-translate-9b", "譯文")
@@ -263,8 +263,8 @@ def test_retired_asr_can_translate_legacy_transcript_but_cannot_start_or_resume_
 ):
     from onsei.runner import resume_job
 
-    monkeypatch.setattr(service, "REGISTRY", tmp_path / "index.db")
-    monkeypatch.setattr(service, "start_job", lambda *_: None)
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.api_jobs.start_job", lambda *_: None)
     client = TestClient(service.app, base_url="http://127.0.0.1")
     p = client.post("/api/projects", json={"title": "previous version", "path": str(store.path)}).json()["id"]
     options = {"asr": "whisper-ja-760m", "translation": "index-translate-9b",

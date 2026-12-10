@@ -26,10 +26,13 @@ def load_global(path=None):
         or "glossary_entries" not in value
     ):
         raise ValueError("全局術語設定檔格式無效，請檢查 global-preferences.json")
-    return {"revision": value["revision"], "glossary_entries": normalize_entries(value["glossary_entries"])}
+    result = {"revision": value["revision"], "glossary_entries": normalize_entries(value["glossary_entries"])}
+    if "glossary_entries_en" in value:
+        result["glossary_entries_en"] = normalize_entries(value["glossary_entries_en"], "en")
+    return result
 
 
-def save_global(entries, revision, path=None):
+def save_global(entries, revision, path=None, *, english=None):
     from onsei.storage import ConflictError
 
     entries = normalize_entries(entries)
@@ -39,6 +42,8 @@ def save_global(entries, revision, path=None):
         current = load_global(path)
         if current["revision"] != revision:
             raise ConflictError("全局術語已被其他視窗修改，請重新載入後再儲存")
-        value = {"revision": revision + 1, "glossary_entries": entries}
+        value = {**current, "revision": revision + 1, "glossary_entries": entries}
+        if english is not None:
+            value["glossary_entries_en"] = normalize_entries(english, "en")
         atomic_json(path, value)
         return value

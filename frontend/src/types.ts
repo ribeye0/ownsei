@@ -1,3 +1,4 @@
+import type { TargetLanguage, StyleVariants } from "./translationPreferencesState";
 import type { QFormer } from "./TranslationSettings";
 import type {Job} from "./JobPanel";
 export type Track = {
@@ -14,9 +15,9 @@ export type Cue = {
   end_ms: number;
   ja_raw: string;
   ja: string;
-  zh: string | null;
+  translated_text: string | null;
   ja_override: string | null;
-  zh_override: string | null;
+  translated_override: string | null;
   revision: number;
   review_flags: string[];
   timing_status: string;
@@ -24,7 +25,7 @@ export type Cue = {
   provenance: {alignment_diagnostic?: Record<string, unknown>; translation_version?: string};
 };
 export type Details = {
-  settings: { title: string; notes: string; glossary: Record<string, string>; target_language?:"zh-Hant"|"zh-Hans"; translation_style?:string; translation_styles?:Record<"zh-Hant"|"zh-Hans",string>; glossary_entries?:import("./terminology").TermEntry[] };
+  settings: { title: string; notes: string; glossary: Record<string, string>; target_language?:TargetLanguage; translation_style?:string; translation_styles?:StyleVariants; glossary_entries_en?:import("./terminology").TermEntry[]; glossary_entries?:import("./terminology").TermEntry[] };
   tracks: Track[];
   jobs: Job[];
   path: string;
@@ -43,5 +44,5 @@ export type TranscriptVersion = {
   created_at_estimated?: boolean;
 };
 export type TranslationVersion = { id: string; model: string; created_at: number; active: boolean; translated: number; manual: number; stale: number;
-  translation_options?:{qformer?:QFormer}; target_language?:"zh-Hant"|"zh-Hans"; translation_style?:string; stage?:"draft"|"review"; scope?:"full"|"selected"; status?:string; parent_result_id?:string|null; reviewed?:number; patch_count?:number; issue_count?:number };
+  translation_options?:{qformer?:QFormer}; target_language?:TargetLanguage; translation_style?:string; stage?:"draft"|"review"; scope?:"full"|"selected"; status?:string; parent_result_id?:string|null; reviewed?:number; patch_count?:number; issue_count?:number };
 export type TrackView = {track:Track; cues:Cue[]; versions:TranscriptVersion[]; translations:TranslationVersion[]; files:string[]};

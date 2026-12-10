@@ -109,15 +109,16 @@ def test_copy_project_preserves_legacy_results_without_inheriting_active_jobs(tm
 
 def test_copy_route_keeps_the_original_project_separate(tmp_path, monkeypatch):
     import onsei.api as api
+    from onsei import project_registry
 
     source = Store.create(tmp_path / "old", "old")
     monkeypatch.setattr(api, "ROOT", tmp_path / "new")
-    monkeypatch.setattr(api, "REGISTRY", tmp_path / "new/workspace/index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "new/workspace/index.db")
     client = TestClient(api.app, base_url="http://127.0.0.1")
     response = client.post("/api/projects", json={"title": "copy", "copy_from": str(source.path)})
     assert response.status_code == 200
-    with sqlite3.connect(api.REGISTRY) as db:
-        copied_path = api.REGISTRY.parent / Path(db.execute("SELECT path FROM projects").fetchone()[0])
+    with sqlite3.connect(project_registry.REGISTRY) as db:
+        copied_path = project_registry.REGISTRY.parent / Path(db.execute("SELECT path FROM projects").fetchone()[0])
     assert copied_path != source.path and copied_path.is_relative_to(api.ROOT)
     assert source.settings()["title"] == "old"
 

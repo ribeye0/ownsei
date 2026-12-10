@@ -114,3 +114,34 @@ def test_gpu_lock_loop_reports_actionable_error(tmp_path):
     (tmp_path / "gpu.lock").symlink_to("gpu.lock")
     with pytest.raises(ValueError, match="GPU 共用鎖路徑"):
         gpu_lock_path(tmp_path)
+
+
+def test_delayed_launcher_cannot_overwrite_worker_checkin(tmp_path):
+    s = Store.create(tmp_path / "p", "test")
+    job = s.new_job("export", {})
+    j = job["id"]
+    assert s.update_job_if_status(j, {"queued"}, status="waiting", pid=22)
+    assert s.update_job_if_status(j, {"queued"}, pid=11) is None
+    assert s.job(j)["status"] == "waiting" and s.job(j)["pid"] == 22
+
+
+def test_watchdog_only_terminates_an_unclaimed_job(tmp_path):
+    from unittest.mock import Mock
+    from onsei.runner import _watch_runner
+    s = Store.create(tmp_path / "p", "test")
+    for status in ("queued", "waiting"):
+        job = s.new_job("export", {})
+        job.update(status=status)
+        s.save_job(job)
+        path = tmp_path / (job["id"] + ".log")
+        child = Mock(pid=123)
+        child.wait.side_effect = [subprocess.TimeoutExpired("python", 120), 4]
+        _watch_runner(s, job["id"], child, path)
+        saved = s.job(job["id"])
+        if status == "queued":
+            child.kill.assert_called_once()
+            assert saved["status"] == "failed"
+            assert s.update_job_if_status(job["id"], {"queued"}, status="waiting") is None
+        else:
+            child.kill.assert_not_called()
+            assert saved["status"] == "interrupted" and "4" in saved["message"]

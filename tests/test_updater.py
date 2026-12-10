@@ -100,7 +100,7 @@ def test_check_download_progress_reopen_and_manual_install(tmp_path, monkeypatch
     monkeypatch.setenv("OWNSEI_UPDATE_LAUNCHER", "1")
     manager = updater.Updater(root)
     monkeypatch.setattr(api, "updates", manager)
-    monkeypatch.setattr(api, "REGISTRY", root / "workspace/index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", root / "workspace/index.db")
     monkeypatch.setattr("onsei.modelmanager.STATE", root / ".runtime-envs")
     ready, resume = threading.Event(), threading.Event()
     block = b"x" * 131072
@@ -313,3 +313,71 @@ def test_native_launcher_restarts_on_same_port_after_manual_install(tmp_path):
                 if process.poll() is None:
                     process.terminate()
                 process.wait(timeout=10)
+
+
+@pytest.mark.parametrize(("target", "asset"), [
+    ("desktop-windows", "Ownsei-0.3.1-windows-x64-vulkan-setup.exe"),
+    ("desktop-windows", "Ownsei_0.3.1_x64-setup.exe"),
+    ("desktop-linux", "Ownsei-0.3.1-linux-x64-vulkan.AppImage"),
+    ("desktop-linux", "Ownsei_0.3.1_amd64.AppImage"),
+])
+def test_desktop_release_asset(target, asset):
+    sha = "c" * 64
+    release = {"tag_name": "v0.3.1", "assets": [
+        {"name": asset, "size": 700, "digest": "sha256:" + sha, "id": 1, "state": "uploaded"},
+        {"name": "ownsei-0.3.1-windows-x64-vulkan.zip", "size": 3, "id": 2, "state": "uploaded"},
+    ]}
+    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=release))) as client:
+        assert updater.release_offer(client, "0.3.0", target) == {
+            "id": 1, "target": target, "version": "0.3.1", "sha256": sha, "total": 700}
+        other = "desktop-windows" if target == "desktop-linux" else "desktop-linux"
+        with pytest.raises(ValueError, match="平台"):
+            updater.release_offer(client, "0.3.0", other)
+
+
+def test_desktop_corruption_allows_redownload(tmp_path, monkeypatch):
+    from onsei import desktop_update
+
+    monkeypatch.setattr(desktop_update, "STATE", tmp_path)
+    exe = tmp_path / "Ownsei.AppImage"
+    exe.write_bytes(b"original")
+    manager = desktop_update.DesktopUpdater(tmp_path, exe)
+    manager.cache.mkdir()
+    manager.offer = {"target": manager.target, "version": "0.3.1", "id": 1, "total": 5, "sha256": "0" * 64}
+    atomic_json(manager.cache / "ready.json", manager.offer)
+    (manager.cache / "package").write_bytes(b"wrong")
+    manager.state["phase"] = "ready"
+    with pytest.raises(ValueError, match="SHA-256"):
+        manager.install()
+    assert manager.status()["phase"] == "available"
+    assert exe.read_bytes() == b"original"
+    assert not (manager.cache / "ready.json").exists()
+    assert not list(tmp_path.rglob(".ownsei-update-*"))
+
+
+def test_desktop_install_blocks_unsaved_edits_and_hands_off_after_response(tmp_path, monkeypatch):
+    from onsei import api
+
+    class Ready:
+        phase = "ready"
+
+        def status(self):
+            return {"phase": self.phase}
+
+        def install(self):
+            self.phase = "installing"
+            return self.status()
+
+    manager = Ready()
+    exits = []
+    monkeypatch.setattr(api, "updates", manager)
+    monkeypatch.setattr(api, "active_work", lambda: None)
+    monkeypatch.setattr(api.app.state, "exit_after_install", lambda: exits.append(manager.phase), raising=False)
+    monkeypatch.setattr(api.app.state, "unsaved_edits", lambda: True, raising=False)
+    monkeypatch.setattr(api.app.state, "update_drain", False, raising=False)
+    with TestClient(api.app, base_url="http://127.0.0.1") as client:
+        assert client.post("/api/update/install").status_code == 409
+        assert not exits and manager.phase == "ready"
+        monkeypatch.setattr(api.app.state, "unsaved_edits", lambda: False)
+        assert client.post("/api/update/install").json()["phase"] == "installing"
+        assert exits == ["installing"] and api.app.state.update_drain

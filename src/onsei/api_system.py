@@ -1,6 +1,7 @@
 """System and model-management HTTP routes, independent of project storage."""
 
 import json
+from uuid import uuid4
 from typing import ClassVar, Literal
 
 from fastapi import APIRouter, HTTPException
@@ -125,15 +126,39 @@ class InterfacePreferences(BaseModel):
     import_missing: bool = False
 
 
+def read_interface_file(path):
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("Expected a JSON object")
+    return value
+
+
+@router.post("/api/preferences/interface/recover")
+def recover_interface_preferences():
+    path = config_dir() / "interface.json"
+    with FileLock(str(path) + ".lock", timeout=5):
+        try:
+            read_interface_file(path)
+        except ValueError:
+            # Only move a still-invalid file. Another window may have repaired it.
+            path.rename(path.with_name(f"interface.invalid-{uuid4().hex}.json"))
+            return {"recovered": True}
+    return {"recovered": False}
+
+
 @router.post("/api/preferences/interface")
 def interface_preferences(body: InterfacePreferences):
     if body.values.keys() - body.keys or len(json.dumps(body.values)) > 16384:
         raise ValueError("無效的介面設定")
     path = config_dir() / "interface.json"
     with FileLock(str(path) + ".lock", timeout=5):
-        current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        if not isinstance(current, dict):
-            raise ValueError("介面設定檔格式無效，請檢查 interface.json")
+        try:
+            current = read_interface_file(path)
+        except ValueError as error:
+            raise HTTPException(409, {"code": "invalid_interface_preferences", "path": str(path)}) from error
         merged = {**body.values, **current} if body.import_missing else {**current, **body.values}
         if merged != current:
             atomic_json(path, merged)

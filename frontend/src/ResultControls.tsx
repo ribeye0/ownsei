@@ -1,6 +1,6 @@
 import {translationVariant} from "./TranslationSettings";
 import { Icon } from "./Icon";
-import { t as ui } from "./i18n";
+import { t as ui, countLabel } from "./i18n";
 import type { Track, TranscriptVersion, TranslationVersion } from "./types";
 import { resultStamp as labelDate } from "./resultInfo";
 export function ResultControls({
@@ -58,8 +58,7 @@ export function ResultControls({
               <option key={v.version} value={v.version}>
                 {label(v)} ·{" "}
                 {v.limit_ms ? ui("前 ") + time(v.limit_ms) + "" : ui("整軌")} ·{" "}
-                {v.cues}
-                {ui(" 句")}
+                {countLabel(v.cues, "cues")}
               </option>
             ))}
           </select>
@@ -85,7 +84,7 @@ export function ResultControls({
       </div>
       <div>
         <label>
-          {ui("這份轉錄的中文結果")}
+          {ui("這份轉錄的譯文")}
           <select
             aria-label={ui("翻譯版本")}
             disabled={busy || running || !translations.length}
@@ -102,8 +101,7 @@ export function ResultControls({
                   : v.scope === "selected"
                     ? ui("局部重譯")
                     : ui("初譯")}{" "}
-                · {labelDate(v.created_at)} · {v.translated}
-                {ui(" 句")}
+                · {labelDate(v.created_at)} · {countLabel(v.translated, "cues")}
                 {v.stage === "review"
                   ? ui(" · 審校 ") + (v.reviewed || 0) + ui(" 句")
                   : ""}

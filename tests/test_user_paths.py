@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import sys
 
@@ -80,3 +81,22 @@ def test_frontend_import_only_seeds_missing_preferences_and_patches_independent_
     }
     assert (config_dir() / "interface.json").is_file()
     assert client.post(url, json={"values": {"project": "private"}}).status_code == 422
+
+
+@pytest.mark.parametrize("broken", [b"[]", b"{bad", b"\xff"])
+def test_recover_only_invalid_interface_settings(broken):
+    client = TestClient(app, base_url="http://127.0.0.1")
+    url = "/api/preferences/interface"
+    path = config_dir() / "interface.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(broken)
+    response = client.post(url, json={"values": {}})
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "invalid_interface_preferences", "path": str(path)}
+    assert client.post(url + "/recover", json={}).json() == {"recovered": True}
+    (backup,) = path.parent.glob("interface.invalid-*.json")
+    assert backup.read_bytes() == broken
+    assert client.post(url, json={"values": {}}).json() == {}
+    assert client.post(url, json={"values": {"locale": "en"}}).is_success
+    assert client.post(url + "/recover", json={}).json() == {"recovered": False}
+    assert json.loads(path.read_text()) == {"locale": "en"}

@@ -1,4 +1,4 @@
-import { t as ui } from "./i18n";
+import { t as ui, uiMessage, localeTag } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "./Modal";
 import { api, type Project } from "./api";
@@ -153,7 +153,7 @@ export function ProjectManager({ onClose, onChanged, onOpen }: Props) {
       </div>
       {error && (
         <div className="error" role="alert">
-          {error}
+          {uiMessage(error)}
         </div>
       )}
       {emptyResult && (
@@ -194,7 +194,7 @@ export function ProjectManager({ onClose, onChanged, onOpen }: Props) {
               {ui("條音軌")}
               {p.trashed_at
                 ? ui(" · 刪除於 ") +
-                  new Date(p.trashed_at * 1000).toLocaleString()
+                  new Date(p.trashed_at * 1000).toLocaleString(localeTag())
                 : ""}
             </small>
             <code>{p.path}</code>
@@ -250,7 +250,7 @@ export function ProjectManager({ onClose, onChanged, onOpen }: Props) {
                     </button>
                     <button
                       className="danger"
-                      aria-label={ui("刪除「") + p.title + "」"}
+                      aria-label={ui("刪除「") + p.title + ui("」")}
                       disabled={busy}
                       onClick={() =>
                         void change(() => api(`/projects/${p.id}`, "DELETE"))
@@ -263,7 +263,7 @@ export function ProjectManager({ onClose, onChanged, onOpen }: Props) {
                   <>
                     <button
                       className="primary"
-                      aria-label={ui("還原「") + p.title + "」"}
+                      aria-label={ui("還原「") + p.title + ui("」")}
                       disabled={busy}
                       onClick={() =>
                         void change(() =>
@@ -275,7 +275,7 @@ export function ProjectManager({ onClose, onChanged, onOpen }: Props) {
                     </button>
                     <button
                       className="danger"
-                      aria-label={ui("永久刪除「") + p.title + "」"}
+                      aria-label={ui("永久刪除「") + p.title + ui("」")}
                       disabled={busy}
                       onClick={() =>
                         void change(() =>

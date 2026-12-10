@@ -59,7 +59,6 @@ export function AsrFilterSettings({
           }
         >
           <option value="firered">FireRedVAD · CPU</option>
-          <option value="silero">Silero VAD v6.2 · CPU</option>
           <option value="none">{ui("不使用 VAD（固定時間窗）")}</option>
         </select>
       </label>
@@ -70,17 +69,8 @@ export function AsrFilterSettings({
       </small>
       {engine !== "none" && (
         <VadControls
-          engine={engine}
-          value={{
-            ...value.settings,
-            ...(engine === "silero" ? { max_gain_db: 0 } : {}),
-          }}
-          onChange={(settings) => onChange({
-            ...value,
-            settings: engine === "silero"
-              ? { ...settings, max_gain_db: value.settings.max_gain_db }
-              : settings,
-          })}
+          value={value.settings}
+          onChange={(settings) => onChange({ ...value, settings })}
           disabled={disabled}
         />
       )}
@@ -103,7 +93,6 @@ export function AsrFilterSettings({
           </p>
           {engine === "none" && (
             <VadControls
-              engine="firered"
               value={value.settings}
               onChange={(settings) => onChange({ ...value, settings })}
               disabled={disabled}

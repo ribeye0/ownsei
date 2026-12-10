@@ -42,6 +42,16 @@ export async function loadInterfacePreferences() {
   }
 }
 
+export async function recoverInterfacePreferences() {
+  const result = await api<{recovered: boolean}>("/preferences/interface/recover", "POST", {});
+  if (result.recovered) {
+    // Otherwise the next launch can re-import obsolete browser settings.
+    try {
+      for (const key of Object.keys(keys)) localStorage.removeItem(key);
+    } catch { /* Browser storage can be disabled. */ }
+  }
+}
+
 export function readPreference(key: Key): string | null {
   const value = current[keys[key]];
   return value == null ? null : typeof value === "string" ? value : JSON.stringify(value);

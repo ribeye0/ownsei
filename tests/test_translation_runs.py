@@ -134,7 +134,7 @@ def test_cue_api_is_read_only_for_active_model_jobs_only(store, monkeypatch, tmp
     track = store.track("t")
     idle_project.save_track(track)
     idle_project.replace_cues(track, "v", store.cues("t"))
-    monkeypatch.setattr(api, "project", {"busy": store, "idle": idle_project}.__getitem__)
+    monkeypatch.setattr("onsei.project_registry.project", {"busy": store, "idle": idle_project}.__getitem__)
     client = TestClient(api.app, base_url="http://127.0.0.1")
     body = {"changes": {"ja_override": "変更"}, "revision": store.cue("c0").revision}
     job = store.new_job("translate", {"translation": "index-translate-9b"})

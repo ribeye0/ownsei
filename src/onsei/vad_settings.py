@@ -23,12 +23,12 @@ INTERNAL = {"block_ms": 60000, "context_ms": 2000, "gain_peak": 0.25}
 
 
 def normalize_settings(engine, values=None):
-    if engine not in ("firered", "silero"):
+    if engine != "firered":
         raise ValueError("不支援的 VAD 模型")
     values = {} if values is None else values
     if not isinstance(values, dict) or values.keys() - LIMITS.keys():
         raise ValueError("不支援的 VAD 參數")
-    result = {**DEFAULTS, **({"max_gain_db": 0} if engine == "silero" else {}), **values}
+    result = {**DEFAULTS, **values}
     for name, (lower, upper, integer) in LIMITS.items():
         value = result[name]
         if (
@@ -41,6 +41,4 @@ def normalize_settings(engine, values=None):
         ):
             raise ValueError(f"VAD {name} 必須介於 {lower}～{upper}" + ("，並使用整數" if integer else ""))
         result[name] = int(value) if integer else float(value)
-    if engine == "silero" and result["max_gain_db"] != 0:
-        raise ValueError("Silero 方案不支援偵測增益，請設為 0")
     return {**INTERNAL, **result}

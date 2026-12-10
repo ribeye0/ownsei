@@ -3,15 +3,15 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-import uuid
 from contextlib import closing, contextmanager
 from pathlib import Path
 from filelock import FileLock
 
 from onsei.domain import Cue, Track
 from onsei.versions import VersionStore
+from onsei.job_store import ACTIVE_JOB_PREDICATE, JobStore
+from onsei.schema import PROJECT_SCHEMA_VERSION, migrate_project
 from onsei.util import digest
-from onsei.translation_records import compact_snapshot
 from onsei.translation_contract import dependency_window, polluted
 
 
@@ -29,13 +29,16 @@ def read_cue(raw: str | Cue) -> Cue:
     return cue
 
 
-class Store(VersionStore):
+class Store(VersionStore, JobStore):
     def __init__(self, project: str | Path):
         self.path = Path(project).resolve()
         if not (self.path / "project.db").exists():
             raise ValueError(f"Not an Onsei project: {self.path}")
-        with FileLock(self.path / ".schema.lock"):
-            self.migrate_versions()
+        with self.db() as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version < PROJECT_SCHEMA_VERSION:
+            with FileLock(self.path / ".schema.lock"):
+                migrate_project(self)
 
     @classmethod
     def create(cls, path: str | Path, title: str) -> Store:
@@ -91,18 +94,37 @@ class Store(VersionStore):
             merged = {**old, **changes}
             if "glossary" in changes and "glossary_entries" not in changes:
                 merged.pop("glossary_entries", None)
-            changed = old.get("notes") != merged.get("notes") or project_terms(old) != project_terms(merged)
-            old = merged
-            db.execute("UPDATE settings SET payload=? WHERE key='project'", (json.dumps(old),))
-            if changed:
-                db.execute("UPDATE translation_runs SET payload=json_set(payload,'$.status','stale')")
-                for row in db.execute("SELECT id,payload FROM cues").fetchall():
-                    c = self._read_version_cue(db, row["payload"])
-                    if c.zh_override is None:
-                        c.translation_status = "stale"
-                        c.revision += 1
-                    self._write_version_cue(db, c)
-                    self._invalidate_versions(db, [c.id])
+            db.execute("UPDATE settings SET payload=? WHERE key='project'", (json.dumps(merged),))
+            notes_changed = old.get("notes") != merged.get("notes")
+            changed_languages = {
+                lang for lang in ("zh-Hant", "zh-Hans", "en")
+                if project_terms({**old, "target_language": lang}) != project_terms({**merged, "target_language": lang})
+            }
+            if not notes_changed and not changed_languages:
+                return
+            # Pre-versioned projects can still carry translations directly on cues.
+            if notes_changed or "zh-Hant" in changed_languages:
+                db.execute("""UPDATE cues SET payload=json_set(payload, '$.translation_status', 'stale',
+                                 '$.revision', COALESCE(json_extract(payload,'$.revision'),0)+1)
+                              WHERE json_extract(payload,'$.zh_override') IS NULL
+                                AND NOT EXISTS (SELECT 1 FROM active_translations a
+                                    WHERE a.track_id=cues.track_id AND a.version=cues.version)""")
+            for result, lang in db.execute(
+                """SELECT v.id, COALESCE(json_extract(r.payload,'$.target_language'),'zh-Hant')
+                   FROM translation_versions v LEFT JOIN translation_runs r ON r.result_id=v.id"""
+            ).fetchall():
+                if notes_changed or lang in changed_languages:
+                    db.execute("""UPDATE cues SET payload=json_set(payload, '$.revision', COALESCE(json_extract(payload,'$.revision'),0)+1)
+                                  WHERE id IN (SELECT c.cue_id FROM translation_cues c
+                                     JOIN active_translations a ON a.result_id=c.result_id
+                                     WHERE c.result_id=? AND json_extract(c.payload,'$.zh_override') IS NULL)""", (result,))
+                    db.execute("UPDATE translation_runs SET payload=json_set(payload,'$.status','stale') WHERE result_id=?", (result,))
+                    db.execute("""UPDATE translation_cues SET payload=json_set(payload,'$.translation_status','stale')
+                                  WHERE result_id=? AND json_extract(payload,'$.zh_override') IS NULL""", (result,))
+
+    def track_count(self) -> int:
+        with self.db() as db:
+            return db.execute("SELECT count(*) FROM tracks").fetchone()[0]
 
     def tracks(self) -> list[Track]:
         with self.db() as db:
@@ -137,6 +159,12 @@ class Store(VersionStore):
                 raise ValueError("Unknown transcript version")
             track.active_version = version
             db.execute("UPDATE tracks SET payload=? WHERE id=?", (track.model_dump_json(), track_id))
+
+    def has_cues(self, track_id: str, version: str | None) -> bool:
+        with self.db() as db:
+            return db.execute(
+                "SELECT 1 FROM cues WHERE track_id=? AND version=? LIMIT 1", (track_id, version)
+            ).fetchone() is not None
 
     def cues(self, track_id: str, version: str | None = None) -> list[Cue]:
         with self.db() as db:
@@ -242,8 +270,8 @@ class Store(VersionStore):
             raise ValueError("Unsupported cue fields")
         with self.db(write=True) as db:
             if db.execute(
-                """SELECT 1 FROM jobs WHERE json_extract(payload,'$.action') IN ('transcribe','translate','run','speech_translate')
-                   AND json_extract(payload,'$.status') IN ('queued','waiting','running','cancelling') LIMIT 1"""
+                f"""SELECT 1 FROM jobs INDEXED BY active_jobs_only WHERE {ACTIVE_JOB_PREDICATE}
+                    AND json_extract(payload,'$.action') IN ('transcribe','translate','run','speech_translate') LIMIT 1"""
             ).fetchone():
                 raise ConflictError("專案處理中，字幕暫時唯讀。所有轉錄與翻譯任務結束後即可校訂。")
             row = db.execute("SELECT payload FROM cues WHERE id=?", (cue_id,)).fetchone()
@@ -311,174 +339,3 @@ class Store(VersionStore):
                 (cue_id, before.model_dump_json(), after.model_dump_json(), time.time()),
             )
             return read_cue(after.model_dump_json())
-
-    def new_job(self, action: str, options: dict, *, resuming=False) -> dict:
-        from copy import deepcopy
-
-        options = deepcopy(options)
-        if action in ("run", "translate", "speech_translate"):
-            from onsei.catalog import DEFAULT_TRANSLATION, S2TT_MODEL, S2TT_DEFAULT_QFORMER
-            from onsei.context import translation_options
-
-            options.setdefault("translation", S2TT_MODEL if action == "speech_translate" else DEFAULT_TRANSLATION)
-            if action == "speech_translate":
-                from onsei.s2tt_bundle import require_audio_only
-
-                require_audio_only()
-                if options.get("translation") != S2TT_MODEL or options.get("cue_ids"):
-                    raise ValueError("語音直譯需要 S2TT 模型及整條音軌")
-                options.setdefault("segment_generation", uuid.uuid4().hex)
-            if options.get("translation") == S2TT_MODEL:
-                from onsei.backend import normalize_execution
-
-                execution = normalize_execution(options.get("execution"))
-                if action == "speech_translate":
-                    execution["vad_engine"] = "firered"
-                from onsei.s2tt_bundle import speech_device
-                options["execution"] = {**execution, "llm_device": speech_device(execution["llm_device"])}
-
-            options["translation_options"] = translation_options(
-                {"translation_options": options.get("translation_options") or {}},
-                options["translation"],
-            )
-            if action == "speech_translate":
-                options["translation_options"]["names"] = False
-        from onsei.preferences import translation_preferences, pin_translation_settings, updated_preferences
-
-        if options.get("track_ids") == []:
-            raise ValueError("請至少選擇一條音軌")
-        project_settings = self.settings()
-        overrides = options.get("translation_settings", {})
-        settings = {**project_settings, **updated_preferences(project_settings, overrides), **overrides}
-        if action in ("run", "translate", "speech_translate"):
-            from onsei.terminology import normalize_entries, enabled_terms
-
-            if options.get("translation") == S2TT_MODEL and (not resuming or "qformer" in options["translation_options"]):
-                from onsei.models import model_dir
-                from onsei.s2tt_bundle import qformer_weights
-
-                simplified = settings.get("target_language") == "zh-Hans"
-                directory = model_dir(S2TT_MODEL)
-                choice = options["translation_options"].get("qformer")
-                if choice is None:
-                    choice = S2TT_DEFAULT_QFORMER["zh-Hans" if simplified else "zh-Hant"]
-                    if not (directory / f"qformer-{choice}.safetensors").is_file():
-                        legacy = "hans-300" if simplified else "hant-a"
-                        if not simplified or (directory / "qformer-hans-300.safetensors").is_file():
-                            choice = legacy
-                    options["translation_options"]["qformer"] = choice
-                if choice.startswith("hans-") != simplified:
-                    raise ValueError("Q-Former 與目標語言不符")
-                qformer_weights(directory, choice, verify=False)
-
-            entries = normalize_entries(
-                project_settings.get("glossary_entries", project_settings.get("glossary", {}))
-            )
-            options.setdefault(
-                "translation_context",
-                {
-                    "notes": project_settings.get("notes", ""),
-                    "glossary_entries": entries,
-                    "glossary": enabled_terms(entries),
-                },
-            )
-        options["translation_settings"] = (
-            pin_translation_settings(settings)
-            if action in ("run", "translate", "speech_translate")
-            else translation_preferences(settings)
-        )
-        if action in ("run", "transcribe") and options.get("fresh_asr"):
-            options.setdefault(
-                "asr_generations",
-                {
-                    t.id: uuid.uuid4().hex
-                    for t in self.tracks()
-                    if options.get("track_ids") is None or t.id in options["track_ids"]
-                },
-            )
-        if action in ("translate", "export"):
-            options.setdefault(
-                "transcript_versions",
-                {
-                    t.id: t.active_version
-                    for t in self.tracks()
-                    if not options.get("track_ids") or t.id in options["track_ids"]
-                },
-            )
-            if action in ("export",):
-                with self.db() as db:
-                    options.setdefault(
-                        "translation_versions",
-                        {
-                            t: self._active_translation(db, t, v)
-                            for t, v in options["transcript_versions"].items()
-                        },
-                    )
-            if action in ("translate",):
-                options.setdefault(
-                    "input_snapshots",
-                    {
-                        t: compact_snapshot(self.input_snapshot(t, v))
-                        for t, v in options["transcript_versions"].items()
-                        if v and self.cues(t, v)
-                    },
-                )
-        for snapshot in options.get("input_snapshots", {}).values():
-            snapshot["settings"] = {**snapshot["settings"], **options["translation_settings"]}
-            if options.get("translation_options"):
-                snapshot["settings"]["translation_options"] = options["translation_options"]
-        job = {
-            "id": uuid.uuid4().hex,
-            "action": action,
-            "options": options,
-            "status": "queued",
-            "progress": 0,
-            "message": "Waiting",
-            "created_at": time.time(),
-            "updated_at": time.time(),
-        }
-        self.save_job(job)
-        return job
-
-    def save_job(self, job: dict) -> None:
-        job["updated_at"] = time.time()
-        with self.db(write=True) as db:
-            previous = db.execute("SELECT payload FROM jobs WHERE id=?", (job["id"],)).fetchone()
-            if previous:
-                current = json.loads(previous[0])
-                # A worker's stale in-memory status must not undo a cancellation.
-                if current["status"] in ("cancelling", "cancelled") and job["status"] in (
-                    "queued",
-                    "waiting",
-                    "running",
-                    "completed",
-                    "failed",
-                ):
-                    job.update(status=current["status"], message=current["message"])
-                if current.get("cancel_requested_at"):
-                    job["cancel_requested_at"] = current["cancel_requested_at"]
-            db.execute(
-                "INSERT INTO jobs VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
-                (job["id"], json.dumps(job)),
-            )
-
-    def job(self, job_id: str) -> dict:
-        with self.db() as db:
-            row = db.execute("SELECT payload FROM jobs WHERE id=?", (job_id,)).fetchone()
-            if not row:
-                raise ValueError("Unknown job")
-            return json.loads(row[0])
-
-    def jobs(self) -> list[dict]:
-        with self.db() as db:
-            return [
-                json.loads(r[0]) for r in db.execute("SELECT payload FROM jobs ORDER BY rowid DESC LIMIT 50")
-            ]
-
-    def active_jobs(self) -> list[dict]:
-        with self.db() as db:
-            return [
-                job
-                for row in db.execute("SELECT payload FROM jobs ORDER BY rowid")
-                if (job := json.loads(row[0]))["status"] in ("queued", "waiting", "running", "cancelling")
-            ]

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { t as ui } from "./i18n";
 import { ExecutionSettings, type ExecutionOptions } from "./ExecutionSettings";
 import { AsrFilterSettings, type AsrFilterOptions } from "./AsrFilterSettings";
@@ -9,7 +9,7 @@ import {
   optionsForTarget, qformersFor, qformerLabels, type QFormer,
   type TranslationOptions,
 } from "./TranslationSettings";
-import type { ManagedModel } from "./ModelManager";
+import type { ManagedModel } from "./useModelCatalog";
 
 export type ProcessingSettingsProps = {
   mode: string;
@@ -47,6 +47,7 @@ export function ProcessingSettings({
   disabled,
   children,
 }: ProcessingSettingsProps) {
+  const [showDevices, setShowDevices] = useState(false);
   const installed = catalog.find(model => model.id === speechTranslation)?.qformers ?? [];
   return (
     <>
@@ -68,22 +69,6 @@ export function ProcessingSettings({
           </select>
         </label>
       )}
-      <ExecutionSettings
-        value={execution}
-        onChange={onExecution}
-        mode={mode}
-        speechModel={translation === speechTranslation}
-        disabled={disabled}
-      />
-      {mode !== "translate" && mode !== "speech_translate" && (
-        <AsrFilterSettings
-          execution={execution}
-          onExecution={onExecution}
-          value={asrFilter}
-          onChange={onAsrFilter}
-          disabled={disabled}
-        />
-      )}
       {mode !== "transcribe" && (
         <>
           <label>
@@ -97,7 +82,7 @@ export function ProcessingSettings({
               }}
             >
               {catalog
-                .filter((m) => m.role === "translation")
+                .filter((m) => m.role === "translation" && m.target_languages?.includes(target))
                 .map((m) => (
                   <option key={m.id} value={m.id}>
                     {ui(m.name)}
@@ -127,6 +112,7 @@ export function ProcessingSettings({
           )}
           {mode === "speech_translate" && <small>{ui("FireRed VAD 依聲音切段，S2TT 直接產生中文字幕。專案術語作為聽譯提示。")}</small>}
           <TranslationSettings
+            english={target === "en"}
             audioOnly={mode === "speech_translate"}
             value={options}
             onChange={onOptions}
@@ -134,6 +120,27 @@ export function ProcessingSettings({
           />
         </>
       )}
+      <details className="device-disclosure" onToggle={e => setShowDevices(e.currentTarget.open)}>
+        <summary>{mode === "translate" || mode === "speech_translate" ? ui("運算裝置") : ui("運算裝置與語音偵測")}</summary>
+        {showDevices && <>
+          <ExecutionSettings
+            value={execution}
+            onChange={onExecution}
+            mode={mode}
+            speechModel={translation === speechTranslation}
+            disabled={disabled}
+          />
+          {mode !== "translate" && mode !== "speech_translate" && (
+            <AsrFilterSettings
+              execution={execution}
+              onExecution={onExecution}
+              value={asrFilter}
+              onChange={onAsrFilter}
+              disabled={disabled}
+            />
+          )}
+        </>}
+      </details>
     </>
   );
 }

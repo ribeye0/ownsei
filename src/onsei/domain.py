@@ -47,7 +47,15 @@ class Cue(BaseModel):
     def zh(self) -> str | None:
         if self.zh_override is not None:
             return self.zh_override
-        return subtitle_zh(self.zh_auto) if self.zh_auto is not None else None
+        if self.zh_auto is None:
+            return None
+        if self.provenance.get("translation", {}).get("target_language") == "en":
+            return subtitle_en(self.zh_auto)
+        return subtitle_zh(self.zh_auto)
+
+    @property
+    def translated_text(self) -> str | None:
+        return self.zh
 
     @model_validator(mode="after")
     def valid_time(self) -> Cue:
@@ -70,3 +78,16 @@ def subtitle_zh(text: str) -> str:
     while (cleaned := re.sub(pattern, "", text, flags=re.MULTILINE)) != text:
         text = cleaned
     return text
+
+
+# A terminal period can be part of the last word ("Dr.", "U.S.") or an ellipsis.
+_EN_ABBREVIATION = re.compile(r"(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Jr|Sr|St|etc|vs)|\b(?:[A-Za-z]\.)+[A-Za-z]|\b[A-HJ-Z])\.$", re.I)
+_EN_END = re.compile(r"(?<!\.)([.,])(?=[\"'”’)\]]*[^\S\n]*$)", re.MULTILINE)
+
+
+def subtitle_en(text: str) -> str:
+    def remove_stop(match):
+        if match[0] == "." and _EN_ABBREVIATION.search(text[:match.end()]):
+            return "."
+        return ""
+    return _EN_END.sub(remove_stop, text)

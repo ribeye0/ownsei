@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": { "target/desktop-assets/runtime/": "runtime/" },
+    "linux": { "appimage": { "bundleMediaFramework": true } },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

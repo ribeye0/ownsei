@@ -16,6 +16,7 @@ import webbrowser
 
 from filelock import FileLock, Timeout
 
+from onsei.console_text import console_text
 from onsei.updater import RESTART_EXIT
 
 DEFAULT_PORT = 8878
@@ -84,26 +85,26 @@ def main():
             with gate.write_lock():
                 rollback(root)
                 setup(root)
-                (cache / "error.txt").write_text("上次安裝中斷，已還原舊版", encoding="utf-8")
+                (cache / "error.txt").write_text(console_text("上次安裝中斷，已還原舊版", "The previous installation was interrupted. Restored the previous version."), encoding="utf-8")
         while True:
             try:
                 code = serve(command, root, env, port, opening, pending)
             except Exception as error:
                 if not pending:
                     raise
-                print(f"新版未能啟動：{error}", flush=True)
+                print(console_text("新版未能啟動：{error}", "The update could not start: {error}").format(error=error), flush=True)
                 code = 1
             if pending and (cache / "backup/plan.json").exists():
                 rollback(root)
                 setup(root)
-                (cache / "error.txt").write_text("新版未能啟動，已還原舊版", encoding="utf-8")
+                (cache / "error.txt").write_text(console_text("新版未能啟動，已還原舊版", "The update could not start. Restored the previous version."), encoding="utf-8")
                 pending, opening = False, False
                 continue
             if code != RESTART_EXIT:
                 raise SystemExit(code)
             try:
                 with gate.write_lock():
-                    print("正在安裝更新…", flush=True)
+                    print(console_text("正在安裝更新…", "Installing update…"), flush=True)
                     try:
                         apply(root)
                         setup(root)
@@ -111,12 +112,12 @@ def main():
                         if rollback(root):
                             setup(root)
                         (cache / "error.txt").write_text(str(error), encoding="utf-8")
-                        print(f"更新失敗：{error}", flush=True)
+                        print(console_text("更新失敗：{error}", "Update failed: {error}").format(error=error), flush=True)
                         pending = False
                     else:
                         pending = True
             except Timeout:
-                message = "請先關閉同一安裝目錄的其他 Ownsei 視窗"
+                message = console_text("請先關閉同一安裝目錄的其他 Ownsei 視窗", "Close other Ownsei windows using this installation first.")
                 (cache / "error.txt").write_text(message, encoding="utf-8")
                 pending = False
             opening = False
@@ -133,13 +134,13 @@ def serve(command, root, env, port, opening, pending=False):
                 # An already-open tab can request installation before our first probe.
                 if process.returncode == RESTART_EXIT and not pending:
                     return RESTART_EXIT
-                raise RuntimeError(f"後端提早結束（{process.returncode}）")
+                raise RuntimeError(console_text("後端提早結束（{process.returncode}）", "Server exited early ({process.returncode})").format(process=process))
             try:
                 with urllib.request.urlopen(url + ("api/update" if pending else ""), timeout=0.5) as response:
                     if pending and json.load(response)["current"] != json.loads(
                         (root / "release.json").read_text(encoding="utf-8")
                     )["version"]:
-                        raise RuntimeError("新版啟動後版本不符")
+                        raise RuntimeError(console_text("新版啟動後版本不符", "The running version does not match the update."))
                     if response.status == 200:
                         break
             except (OSError, urllib.error.URLError):
@@ -153,7 +154,7 @@ def serve(command, root, env, port, opening, pending=False):
             for name in ("package", "ready.json", "error.txt"):
                 (cache / name).unlink(missing_ok=True)
         if opening and not webbrowser.open(url):
-            print(f"瀏覽器未開啟，請手動前往 {url}", flush=True)
+            print(console_text("瀏覽器未開啟，請手動前往 {url}", "Open {url} in your browser").format(url=url), flush=True)
         return process.wait()
     except KeyboardInterrupt:
         # The terminal sends Ctrl+C to both processes. Let the backend finish

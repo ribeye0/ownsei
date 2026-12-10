@@ -6,7 +6,7 @@ import onsei.api as service
 
 @pytest.mark.parametrize("host", ["127.0.0.1:8765", "localhost:8877"])
 def test_loopback_hosts_allow_normal_cli_and_browser_requests(host, tmp_path, monkeypatch):
-    monkeypatch.setattr(service, "REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
     client = TestClient(service.app, base_url=f"http://{host}")
     assert client.get("/api/projects").status_code == 200
     assert client.get("/api/projects", headers={"Origin": f"http://{host}"}).status_code == 200
@@ -16,7 +16,7 @@ def test_loopback_hosts_allow_normal_cli_and_browser_requests(host, tmp_path, mo
 @pytest.mark.parametrize("host", ["untrusted.example", "localhost.untrusted.example", "192.168.1.20"])
 def test_untrusted_host_rejected_even_with_matching_origin(host, tmp_path, monkeypatch):
     registry = tmp_path / "index.db"
-    monkeypatch.setattr(service, "REGISTRY", registry)
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", registry)
     client = TestClient(service.app, base_url=f"http://{host}")
     for headers in ({}, {"Origin": f"http://{host}"}, {"X-Forwarded-Host": "localhost"}):
         assert client.get("/api/projects", headers=headers).status_code == 400
@@ -25,7 +25,7 @@ def test_untrusted_host_rejected_even_with_matching_origin(host, tmp_path, monke
 
 
 def test_local_project_edit_export_and_origin(tmp_path, monkeypatch):
-    monkeypatch.setattr(service, "REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
     client = TestClient(service.app, base_url="http://127.0.0.1")
     r = client.post("/api/projects", json={"title": "測試", "path": str(tmp_path / "project")})
     assert r.status_code == 200
@@ -52,8 +52,8 @@ def test_local_project_edit_export_and_origin(tmp_path, monkeypatch):
 def test_all_asr_models_accepted_and_non_asr_rejected(tmp_path, monkeypatch):
     from onsei.models import ASR_MODELS
 
-    monkeypatch.setattr(service, "REGISTRY", tmp_path / "index.db")
-    monkeypatch.setattr(service, "start_job", lambda *_: None)
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.api_jobs.start_job", lambda *_: None)
     client = TestClient(service.app, base_url="http://127.0.0.1")
     p = client.post("/api/projects", json={"title": "ASR", "path": str(tmp_path / "p")}).json()["id"]
     from onsei.domain import Track
@@ -88,7 +88,7 @@ def test_audio_byte_ranges_head_and_missing_source(tmp_path, monkeypatch):
     from onsei.audio import import_audio
     import wave
 
-    monkeypatch.setattr(service, "REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
     client = TestClient(service.app, base_url="http://127.0.0.1")
     p = client.post("/api/projects", json={"title": "media", "path": str(tmp_path / "project")}).json()["id"]
     source = tmp_path / "sound.wav"

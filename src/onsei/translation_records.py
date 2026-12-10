@@ -31,10 +31,13 @@ def batch_records(db, result):
     }
 
 
-def expand_payload(raw, batches):
+def expand_payload(raw, batches, *, diagnostics=True):
     value = json.loads(raw)
     if key := value.pop("batch_ref", None):
         value["translation"] = batches[key]
+    elif not diagnostics and (inline := value.get("translation")):
+        language = inline.get("target_language")
+        value["translation"] = {"target_language": language} if language else {}
     return value
 
 
@@ -50,11 +53,25 @@ def translation_values(db, result, *, diagnostics=True):
             )
         }
     return {
-        cue_id: expand_payload(raw, batches)
+        cue_id: expand_payload(raw, batches, diagnostics=diagnostics)
         for cue_id, raw in db.execute(
             "SELECT cue_id,payload FROM translation_cues WHERE result_id=?", (result,)
         )
     }
+
+
+def apply_translation_result(cue, result_id, value, *, compact=False):
+    """Overlay one result, replacing any annotations left on a legacy base cue."""
+    cue.zh_auto = value.get("zh_auto")
+    cue.zh_override = value.get("zh_override")
+    cue.translation_status = value.get("translation_status", "pending")
+    cue.provenance["translation_version"] = result_id
+    for key in ("translation", "review", "training"):
+        cue.provenance.pop(key, None)
+        if (not compact or key == "translation") and value.get(key):
+            cue.provenance[key] = value[key]
+    cue.review_flags = [flag for flag in cue.review_flags if not flag.startswith("translation_")]
+    cue.review_flags.extend(value.get("translation_flags", []))
 
 
 def compact_snapshot(snapshot):

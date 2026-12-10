@@ -5,8 +5,6 @@ import math
 import struct
 from pathlib import Path
 
-import numpy as np
-
 from onsei.catalog import DEFAULT_ASR, SPEECH_FILES
 
 HAAS_FILE, HAAS_HASH = SPEECH_FILES[DEFAULT_ASR]
@@ -64,6 +62,8 @@ class GGUF:
                 self.offset = (stream.tell() + alignment - 1) // alignment * alignment
 
     def array(self, name):
+        import numpy as np
+
         shape, kind, offset = self.tensors[name]
         return np.memmap(self.path, mode="r", dtype={0: "<f4", 1: "<f2"}[kind],
                          offset=self.offset + offset, shape=shape)
@@ -131,6 +131,8 @@ class HaasEncoder:
                 self.shapes[key] = (1024,)
 
     def get_tensor(self, key):
+        import numpy as np
+
         if key in self.constants:
             return np.full(self.shapes[key], self.constants[key], dtype=np.float32)
         names = self.sources[key]

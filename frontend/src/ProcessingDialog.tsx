@@ -1,11 +1,11 @@
 import { type ExecutionOptions } from "./ExecutionSettings";
 import { type AsrFilterOptions } from "./AsrFilterSettings";
-import { t as ui } from "./i18n";
+import { t as ui, localeTag, uiMessage } from "./i18n";
 import { Modal } from "./Modal";
 import { directOptions, optionsForTarget, speechTranslation, type TranslationOptions } from "./TranslationSettings";
 import { ProcessingSettings } from "./ProcessingSettings";
 import { missingProcessingModels } from "./processingOptions";
-import type { ManagedModel } from "./ModelManager";
+import type { ManagedModel } from "./useModelCatalog";
 import type { TargetLanguage } from "./TranslationPreferences";
 export function ProcessingDialog({
   mode,
@@ -78,7 +78,7 @@ export function ProcessingDialog({
         <legend>{ui("處理方式")}</legend>
         {[
           ["run", ui("轉錄並翻譯")],
-          ...(catalog.some(m => m.id === speechTranslation && m.audio_only_available)
+          ...(target !== "en" && catalog.some(m => m.id === speechTranslation && m.audio_only_available)
             ? [["speech_translate", ui("S2TT 語音直譯（免轉錄）")]] : []),
           ["transcribe", ui("只轉錄")],
           ["translate", ui("只翻譯")],
@@ -127,7 +127,8 @@ export function ProcessingDialog({
               onChange={(e) => onTarget(e.target.value as TargetLanguage)}
             >
               <option value="zh-Hant">{ui("繁體中文")}</option>
-              <option value="zh-Hans">{ui("简体中文")}</option>
+              <option value="zh-Hans">{ui("簡體中文")}</option>
+              <option value="en">{ui("英文")}</option>
             </select>
           </label>
           <button disabled={busy} onClick={onStyle}>
@@ -143,12 +144,12 @@ export function ProcessingDialog({
       {needed.length > 0 && (
         <p className="error">
           {ui("請先到模型管理下載：")}
-          {needed.map((m) => m.name).join("、")}
+          {new Intl.ListFormat(localeTag(), {style:"short"}).format(needed.map((m) => ui(m.name)))}
         </p>
       )}
       {error && (
         <p className="error" role="alert">
-          {error}
+          {uiMessage(error)}
         </p>
       )}
       <div className="dialog-footer">

@@ -14,7 +14,8 @@ from pathlib import Path
 from contextlib import closing
 from filelock import FileLock, Timeout
 from onsei import models
-from onsei.user_paths import config_dir, download_cache, library_setting, locks_dir, models_dir
+from onsei.catalog import translation_targets
+from onsei.user_paths import workspace_dir, config_dir, download_cache, library_setting, locks_dir, models_dir
 from onsei.environment import llama_binary
 from onsei.processes import alive, process_identity, process_owned, spawn_options, signal_group
 from onsei.project_paths import project_location
@@ -129,7 +130,7 @@ def catalog():
         runtime_ok = runtime_ready(name)
         job = read_job(name)
         location = models.model_dir(name)
-        extra = {}
+        extra = {"target_languages": translation_targets(name)} if role == "translation" else {}
         if kind == "s2tt":
             from onsei.s2tt_bundle import QFORMER_HASHES, audio_only_available
 
@@ -220,11 +221,7 @@ def _start_download(names, s2tt_pack=None):
         for name in requested:
             directory, path = paths(name)
             old = json.loads(path.read_text()) if path.exists() else None
-            if (
-                old
-                and old["status"] in ACTIVE
-                and (alive(old) or (not old.get("pid") and time.time() - old["started_at"] < 20))
-            ):
+            if old and live_download(old):
                 states.append(old)
                 continue
             import uuid
@@ -259,21 +256,46 @@ def _start_download(names, s2tt_pack=None):
                 HF_XET_CACHE=str(download_cache() / "xet"),
             )
             try:
-                with (directory / (identity + ".log")).open("w") as log:
+                with (directory / (identity + ".log")).open("w", encoding="utf-8") as log:
+                    print(f"Starting model worker: {name} ({identity})", file=log, flush=True)
                     process = subprocess.Popen(
-                        [sys.executable, "-m", "onsei.modelmanager", "worker", name, identity],
+                        [sys.executable, "-s", "-u", "-X", "utf8", "-m",
+                         "onsei.modelmanager", "worker", name, identity],
                         cwd=ROOT,
                         env=env,
+                        stdin=subprocess.DEVNULL,
                         stdout=log,
-                        stderr=log,
+                        stderr=subprocess.STDOUT,
                         **spawn_options(),
                     )
-                threading.Thread(target=process.wait, daemon=True).start()
             except OSError as error:
-                state.update(status="failed", error=str(error))
+                state.update(status="failed", message="模型準備失敗", error=str(error))
                 atomic_json(path, state)
+            else:
+                # Publish under the submit lock, before the child can claim the job.
+                state.update(pid=process.pid, process_identity=process_identity(process.pid))
+                atomic_json(path, state)
+                threading.Thread(target=_watch_worker, args=(process, path, identity), daemon=True).start()
             states.append(state)
     return states
+
+
+def _watch_worker(process, path, identity):
+    code = process.wait()
+    with FileLock(path.parent.parent / "model-submit.lock"):
+        try:
+            state = json.loads(path.read_bytes())
+        except FileNotFoundError:
+            return
+        if state["id"] != identity or state["status"] not in ACTIVE | {"interrupted"}:
+            return
+        if (path.parent / (identity + ".cancel")).exists():
+            return
+        error = f"模型準備程序提前結束（結束碼 {code}），請查看詳細紀錄。"
+        state.update(status="failed", message="模型準備失敗", error=error, updated_at=time.time())
+        atomic_json(path, state)
+        with (path.parent / (identity + ".log")).open("a", encoding="utf-8") as log:
+            print(f"Model worker exited before saving its result (exit code {code}).", file=log)
 
 
 def job_log(name):
@@ -304,7 +326,10 @@ def cancel_download(name):
         state = json.loads(path.read_text())
         if state["status"] not in ACTIVE:
             return state
-        if state.get("pid") and alive(state):
+        if state["status"] == "queued":
+            # The child rechecks the durable state under the same lock on startup.
+            (path.parent / (state["id"] + ".cancel")).touch()
+        elif state.get("pid") and alive(state):
             if not process_owned(state, ["onsei.modelmanager", "worker", name, state["id"]], ROOT):
                 raise ConflictError("無法確認下載程序身分")
             (path.parent / (state["id"] + ".cancel")).touch()
@@ -317,7 +342,7 @@ def cancel_download(name):
 
 
 def tasks_pending():
-    index = ROOT / "workspace/index.db"
+    index = workspace_dir(ROOT) / "index.db"
     if not index.exists():
         return False
     with closing(sqlite3.connect(index)) as db:
@@ -326,7 +351,7 @@ def tasks_pending():
                 path = project_location(index.parent, identity, saved)
             except ValueError:
                 continue
-            if (path / "project.db").exists() and Store(path).active_jobs():
+            if (path / "project.db").exists() and Store(path).has_active_jobs():
                 return True
     return False
 
@@ -340,12 +365,7 @@ def delete_model(name):
             FileLock(gpu_lock_path(locks_dir()), timeout=0),
         ):
             job = json.loads(paths(name)[1].read_text()) if paths(name)[1].exists() else None
-            if (
-                job
-                and job["status"] in ACTIVE
-                and (alive(job) or (not job.get("pid") and time.time() - job["started_at"] < 20))
-                or tasks_pending()
-            ):
+            if (job and live_download(job)) or tasks_pending():
                 raise ConflictError("已有待處理或執行中任務，請完成後再刪除模型")
             removed = -shared_model_bytes(name)
             targets = (

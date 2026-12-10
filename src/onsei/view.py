@@ -4,10 +4,16 @@ import json
 
 from onsei.domain import Cue, Track
 from onsei.storage import Store, read_cue
-from onsei.versions import timing_metadata
+from onsei.versions import transcript_summaries
 from onsei.snapshots import result_exports
 from onsei.translation_contract import polluted
 from onsei.translation_runs import run_summary
+
+
+def public_cue(cue: Cue) -> dict:
+    """Keep the original wire fields for clients that predate English support."""
+    text = cue.translated_text
+    return {**cue.model_dump(), "ja": cue.ja, "zh": text, "translated_text": text, "translated_override": cue.zh_override}
 
 
 def track_view(store: Store, track_id: str, *, compact=False) -> dict:
@@ -29,36 +35,7 @@ def track_view(store: Store, track_id: str, *, compact=False) -> dict:
             )
         ]
         cues = [read_cue(c) for c in store.read_version_cues(db, raws, compact=compact)]
-        versions = []
-        for version, created_at, estimated in db.execute(
-            "SELECT version,created_at,estimated FROM transcript_versions WHERE track_id=? ORDER BY rowid DESC",
-            (track_id,),
-        ):
-            count = db.execute(
-                "SELECT count(*) FROM cues WHERE track_id=? AND version=?", (track_id, version)
-            ).fetchone()[0]
-            if not count:
-                continue
-            raw = db.execute(
-                "SELECT payload FROM cues WHERE track_id=? AND version=? ORDER BY ordinal LIMIT 1",
-                (track_id, version),
-            ).fetchone()[0]
-            source = Cue.model_validate_json(raw).provenance
-            versions.append(
-                {
-                    "version": version,
-                    "created_at": created_at,
-                    "created_at_estimated": bool(estimated),
-                    "cues": count,
-                    "model": source.get("model", "imported"),
-                    "processed_duration_ms": source.get("processed_duration_ms"),
-                    "limit_ms": source.get("limit_ms"),
-                    "extra_alignment": source.get("extra_alignment", False),
-                    "use_vad": source.get("vad", {}).get("active", False),
-                    **timing_metadata(source),
-                    "vad_fallback": bool(source.get("vad", {}).get("fallback")),
-                }
-            )
+        versions = transcript_summaries(db, track_id)
         translations = []
         for result_id, model, created_at in db.execute(
             "SELECT id,model,created_at FROM translation_versions WHERE track_id=? AND version=? ORDER BY created_at DESC,rowid DESC",
@@ -87,7 +64,7 @@ def track_view(store: Store, track_id: str, *, compact=False) -> dict:
         files = result_exports(db, track_id, cues)
         return {
             "track": track.model_dump(),
-            "cues": [{**c.model_dump(), "ja": c.ja, "zh": c.zh} for c in cues],
+            "cues": [public_cue(c) for c in cues],
             "versions": versions,
             "translations": translations,
             "files": files,

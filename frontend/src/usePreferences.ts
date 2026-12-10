@@ -1,11 +1,12 @@
 import { readPreference, writePreference } from "./interfacePreferences";
 import {useEffect,useState} from "react";
-import {locale,localePreference,setLocale,type LocalePreference} from "./i18n";
+import {locale,localeTag,localePreference,setLocale,type LocalePreference} from "./i18n";
 export function usePreferences() {
   const [language,updateLanguage]=useState(locale), [languagePreference,updatePreference]=useState(localePreference);
   const [theme,updateTheme]=useState(()=>readPreference("ownsei:theme")==="mocha"?"mocha":"classic");
   useEffect(()=>{
-    document.documentElement.lang=language==="zh-Hans"?"zh-CN":"zh-TW";
+    document.documentElement.lang=localeTag(language);
+    document.title = "Ownsei · " + (language === "en" ? "Japanese audio subtitles" : language === "zh-Hans" ? "音声字幕工具" : "音聲字幕工具");
     document.documentElement.dataset.theme=theme;
     const favicon=document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if(favicon)favicon.href=theme==="mocha"?"/ownsei-logo-dark.webp":"/ownsei-logo.webp";

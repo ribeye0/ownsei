@@ -53,7 +53,7 @@ def export_track(
         failure = None
         with TemporaryDirectory(prefix=".export-", dir=directory) as work:
             try:
-                _render(track, cues, Path(work), japanese_only, languages, formats)
+                _render(track, cues, Path(work), japanese_only, languages, formats, target=metadata.get("target_language"))
             except ValueError as error:
                 failure = error  # Keep useful audit/text files when subtitles are blocked.
             staged = sorted(Path(work).iterdir())
@@ -93,13 +93,16 @@ def export_track(
         return paths
 
 
-def _render(track, cues, directory: Path, japanese_only, languages=None, formats=None, audit_cues=None):
+def _render(track, cues, directory: Path, japanese_only, languages=None, formats=None, audit_cues=None, *, target=None, audit_target=None):
     if not cues:
         raise ValueError("No transcript to export")
     directory.mkdir(parents=True, exist_ok=True)
     result = cues[0].provenance.get("translation_version", "legacy")
     prefix = directory / f"{slug(track.name)}-{track.id[:8]}-{cues[0].version[:8]}-{result[:8]}"
     languages = set(("ja", "zh", "bilingual") if languages is None else languages)
+    if "translated" in languages:
+        languages = (languages - {"translated"}) | {"zh"}
+    target = target or next((lang for c in cues if (lang := c.provenance.get("translation", {}).get("target_language"))), "zh-Hant")
     formats = set(("jsonl", "txt", "vtt", "srt", "ass", "lrc") if formats is None else formats)
     if japanese_only:
         languages &= {"ja"}
@@ -111,7 +114,7 @@ def _render(track, cues, directory: Path, japanese_only, languages=None, formats
         with Path(f"{prefix}.jsonl").open("w", encoding="utf-8") as file:
             for cue in cues if audit_cues is None else audit_cues:
                 file.write(
-                    json.dumps({**cue.model_dump(), "ja": cue.ja, "zh": cue.zh}, ensure_ascii=False) + "\n"
+                    json.dumps({**cue.model_dump(), "ja": cue.ja, "zh": cue.zh, "translated_text": cue.translated_text, "target_language": cue.provenance.get("translation", {}).get("target_language", audit_target or target)}, ensure_ascii=False) + "\n"
                 )
     if "ja" in languages and "txt" in formats:
         save("ja.txt", "\n".join(c.ja for c in cues) + "\n")
@@ -129,8 +132,7 @@ def _render(track, cues, directory: Path, japanese_only, languages=None, formats
         if missing:
             error = ValueError(f"{missing} translations missing/stale; complete translation first.")
             languages &= {"ja"}
-    target = cues[0].provenance.get("translation", {}).get("target_language", "zh-Hant")
-    zh = "zh-Hans" if target == "zh-Hans" else "zh-TW"
+    zh = {"zh-Hans": "zh-Hans", "zh-Hant": "zh-TW", "en": "en"}[target]
     if "txt" in formats:
         if "zh" in languages:
             save(f"{zh}.txt", "\n".join(c.zh for c in cues) + "\n")

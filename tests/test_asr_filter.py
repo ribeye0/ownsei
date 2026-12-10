@@ -47,8 +47,8 @@ def test_api_pins_filter_options_and_rejects_bad_values(tmp_path, monkeypatch):
     import onsei.api as api
     from onsei.domain import Track
 
-    monkeypatch.setattr(api, "REGISTRY", tmp_path / "index.db")
-    monkeypatch.setattr(api, "start_job", lambda *_: None)
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.api_jobs.start_job", lambda *_: None)
     client = TestClient(api.app, base_url="http://127.0.0.1")
     pid = client.post("/api/projects", json={"title": "filter", "path": str(tmp_path / "project")}).json()[
         "id"

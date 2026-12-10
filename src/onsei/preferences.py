@@ -2,11 +2,11 @@
 
 import re
 from opencc import OpenCC
-from onsei.translation_policy import STYLE_INSTRUCTION, SIMPLIFIED_STYLE_INSTRUCTION
-from onsei.terminology import normalize_entries, project_terms
+from onsei.translation_policy import STYLE_INSTRUCTION, SIMPLIFIED_STYLE_INSTRUCTION, ENGLISH_STYLE_INSTRUCTION
+from onsei.terminology import normalize_entries, project_terms, term_field
 
-TARGETS = {"zh-Hant": "繁體中文", "zh-Hans": "简体中文"}
-DEFAULT_STYLES = {"zh-Hant": STYLE_INSTRUCTION, "zh-Hans": SIMPLIFIED_STYLE_INSTRUCTION}
+TARGETS = {"zh-Hant": "繁體中文", "zh-Hans": "简体中文", "en": "English"}
+DEFAULT_STYLES = {"zh-Hant": STYLE_INSTRUCTION, "zh-Hans": SIMPLIFIED_STYLE_INSTRUCTION, "en": ENGLISH_STYLE_INSTRUCTION}
 # Settings previously saved factory text verbatim. Upgrade exact matches only.
 _OLD_HANT = (
     "將日語角色台詞譯成適合二次元音聲字幕的繁體中文，像角色正在對眼前的人說話，自然、順口、簡潔。"
@@ -116,9 +116,10 @@ def style_variants(settings):
     variants = dict(DEFAULT_STYLES)
     custom = settings.get("translation_styles", {})
     if not isinstance(custom, dict) or set(custom) - set(TARGETS):
-        raise ValueError("翻譯風格只接受繁體與簡體版本")
+        raise ValueError("不支援的翻譯風格語言")
+    previous_styles = {"zh-Hant": _OLD_TRADITIONAL_STYLES, "zh-Hans": _OLD_SIMPLIFIED_STYLES}
     for target, style in custom.items():
-        old_styles = _OLD_TRADITIONAL_STYLES if target == "zh-Hant" else _OLD_SIMPLIFIED_STYLES
+        old_styles = previous_styles.get(target, ())
         if style not in old_styles:
             variants[target] = validate_style(style)
     legacy = settings.get("translation_style")
@@ -131,7 +132,7 @@ def style_variants(settings):
         old_styles = (*_OLD_TRADITIONAL_STYLES, STYLE_INSTRUCTION)
         if target == "zh-Hans":
             old_styles += _OLD_SIMPLIFIED_STYLES
-        if legacy not in old_styles:
+        if target == "en" or legacy not in old_styles:
             variants[target] = validate_style(legacy)
     return variants
 
@@ -147,17 +148,17 @@ def translation_preferences(settings):
     )
     result = {"target_language": target, "translation_style": style}
     if "global_glossary" in settings:
-        result["global_glossary"] = normalize_entries(settings["global_glossary"])
+        result["global_glossary"] = normalize_entries(settings["global_glossary"], term_field(target))
     return result
 
 
 def updated_preferences(settings, changes):
-    """Keep both language variants, selecting the requested target explicitly."""
+    """Keep the per-language styles, selecting the requested target explicitly."""
     variants = style_variants(settings)
     if "translation_styles" in changes:
         supplied = changes["translation_styles"]
         if not isinstance(supplied, dict) or set(supplied) - set(TARGETS):
-            raise ValueError("翻譯風格只接受繁體與簡體版本")
+            raise ValueError("不支援的翻譯風格語言")
         variants.update({key: validate_style(value) for key, value in supplied.items()})
     target = changes.get("target_language", settings.get("target_language")) or "zh-Hant"
     if not isinstance(target, str) or target not in TARGETS:
@@ -170,16 +171,18 @@ def updated_preferences(settings, changes):
 def pin_translation_settings(settings, global_entries=None):
     preferences = translation_preferences(settings)
     if "global_glossary" not in preferences:
+        field = term_field(preferences["target_language"])
         if global_entries is None:
             from onsei.global_preferences import load_global
 
-            global_entries = load_global()["glossary_entries"]
-        preferences["global_glossary"] = normalize_entries(global_entries)
+            global_entries = load_global().get("glossary_entries_en", []) if field == "en" else load_global()["glossary_entries"]
+        preferences["global_glossary"] = normalize_entries(global_entries, field)
     return preferences
 
 
 def converter_for(settings):
-    return OpenCC("t2s" if translation_preferences(settings)["target_language"] == "zh-Hans" else "s2t")
+    target = translation_preferences(settings)["target_language"]
+    return None if target == "en" else OpenCC("t2s" if target == "zh-Hans" else "s2t")
 
 
 def effective_style(settings):
@@ -228,8 +231,9 @@ def person_name_occurs(name, source):
 def effective_glossary(settings, sources, *, include_unmatched_project=True):
     from onsei.translation_policy import DEFAULT_GLOSSARY
 
-    global_entries = normalize_entries(settings.get("global_glossary", DEFAULT_GLOSSARY))
-    common = {e["ja"]: e["zh"] if e["enabled"] else None for e in global_entries}
+    field = term_field(settings.get("target_language"))
+    global_entries = normalize_entries(settings.get("global_glossary", [] if field == "en" else DEFAULT_GLOSSARY), field)
+    common = {e["ja"]: e[field] if e["enabled"] else None for e in global_entries}
     local = project_terms(settings)
 
     def grouped(terms):
@@ -245,7 +249,7 @@ def effective_glossary(settings, sources, *, include_unmatched_project=True):
     # user choice (including disabling a name) applies to all its known aliases.
     automatic = {}
     explicit = {**grouped(common), **grouped(local)}
-    for entry in settings.get("automatic_names", []):
+    for entry in settings.get("automatic_names", []) if field == "zh" else ():
         choices = [
             value for alias in entry["aliases"] for value in explicit.get(kana_key(alias), {}).values()
         ]
@@ -280,5 +284,7 @@ def effective_glossary(settings, sources, *, include_unmatched_project=True):
                 terms[word] = value
     if include_unmatched_project:
         terms.update({ja: zh for ja, zh in local.items() if zh is not None})
+    if field == "en":
+        return terms
     converter = converter_for(settings)
     return {word: converter.convert(value) for word, value in terms.items()}

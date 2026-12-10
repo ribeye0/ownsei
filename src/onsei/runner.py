@@ -21,6 +21,8 @@ from onsei.user_paths import locks_dir
 from onsei.processes import alive, process_identity, runner_owned, spawn_options, signal_group
 from onsei.snapshots import cue_digest
 
+STARTUP_TIMEOUT = 120
+
 
 def run_job(store: Store, job_id: str):
     from onsei.backend import execution_scope
@@ -30,14 +32,13 @@ def run_job(store: Store, job_id: str):
 
 
 def _run_job(store: Store, job_id: str):
-    job = store.job(job_id)
-    if job["status"] in ("cancelled", "cancelling"):
+    job = store.update_job_if_status(
+        job_id, {"queued"}, status="waiting", pid=os.getpid(),
+        process_identity=process_identity(os.getpid()), message="等待 GPU",
+    )
+    if job is None:
         return
     STATE.mkdir(parents=True, exist_ok=True)
-    job.update(
-        status="waiting", pid=os.getpid(), process_identity=process_identity(os.getpid()), message="等待 GPU"
-    )
-    store.save_job(job)
 
     heartbeat_stop = threading.Event()
 
@@ -262,7 +263,7 @@ def _run_job(store: Store, job_id: str):
                             track.id,
                             store.path / "exports",
                             japanese_only=action == "transcribe",
-                            languages=["ja"] if action == "transcribe" else ["zh"],
+                            languages=["ja"] if action == "transcribe" else ["translated"],
                             formats=["vtt"],
                             version=options.get("input_snapshots", {}).get(track.id, {}).get("version")
                             if result_id
@@ -355,19 +356,47 @@ def _run_job(store: Store, job_id: str):
 def start_job(store: Store, job_id: str):
     logs = store.path / "logs"
     logs.mkdir(exist_ok=True)
-    with (logs / f"{job_id}.log").open("a") as log:
-        child = subprocess.Popen(
-            [sys.executable, "-m", "onsei.runner", str(store.path), job_id],
-            stdout=log,
-            stderr=log,
-            **spawn_options(),
-        )
-    job = store.job(job_id)
-    if job["status"] == "queued":
-        job["pid"] = child.pid
-        job["process_identity"] = process_identity(child.pid)
-        store.save_job(job)
+    path = logs / f"{job_id}.log"
+    if not store.update_job_if_status(job_id, {"queued"}, launch_requested_at=time.time(), message="正在啟動處理程序"):
+        raise ValueError("Job is no longer queued")
+    with path.open("a", encoding="utf-8") as log:
+        print(f"Launching job {job_id}", file=log, flush=True)
+        try:
+            child = subprocess.Popen(
+                [sys.executable, "-s", "-u", "-X", "utf8", "-m", "onsei.runner", str(store.path), job_id],
+                env={**os.environ, "PYTHONNOUSERSITE": "1", "PYTHONUTF8": "1"},
+                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **spawn_options(),
+            )
+        except OSError as error:
+            print(f"Launch failed: {error}", file=log, flush=True)
+            store.update_job_if_status(job_id, {"queued"}, status="failed", message=str(error), finished_at=time.time())
+            return None
+        print(f"Started process {child.pid}", file=log, flush=True)
+    store.update_job_if_status(job_id, {"queued"}, pid=child.pid, process_identity=process_identity(child.pid))
+    threading.Thread(target=_watch_runner, args=(store, job_id, child, path), daemon=True).start()
     return child.pid
+
+
+def _watch_runner(store, job_id, child, path):
+    try:
+        code = child.wait(timeout=STARTUP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        # Only boot is bounded. A worker waiting for the GPU has already checked in.
+        if (store.path / "project.db").exists() and store.update_job_if_status(
+            job_id, {"queued"}, status="failed", finished_at=time.time(),
+            message="處理程序啟動逾時，請查看任務日誌後重試",
+        ):
+            with path.open("a", encoding="utf-8") as log:
+                print(f"No worker check-in after {STARTUP_TIMEOUT}s (PID {child.pid})", file=log)
+            child.kill()
+        code = child.wait()
+    if not (store.path / "project.db").exists():
+        return
+    message = f"處理程序提前結束（結束碼 {code}），請查看任務日誌"
+    if store.update_job_if_status(job_id, {"queued", "waiting", "running", "interrupted"},
+                                  status="interrupted", message=message, finished_at=time.time()):
+        with path.open("a", encoding="utf-8") as log:
+            print(f"Worker exited before saving its result (exit code {code})", file=log)
 
 
 def cancel_job(store: Store, job_id: str):
@@ -396,23 +425,28 @@ def cancel_job(store: Store, job_id: str):
 
 def recover(store: Store):
     for job in store.active_jobs():
-        if job["status"] == "queued" and not job.get("pid") and time.time() - job["created_at"] < 5:
-            continue
+        if job["status"] == "queued" and not job.get("pid"):
+            deadline = (job["launch_requested_at"] + STARTUP_TIMEOUT
+                        if job.get("launch_requested_at") else job["created_at"] + 5)
+            if time.time() < deadline:
+                continue
         if not alive(job):
-            cancelled = job["status"] == "cancelling"
+            observed_status = job["status"]
+            changes = {}
+            cancelled = observed_status == "cancelling"
             for track_id, stages in job.get("stages", {}).items():
                 for name, stage in stages.items():
                     if stage["status"] == "running":
                         stage.update(
                             status="cancelled" if cancelled else "interrupted", finished_at=time.time()
                         )
-                        job["failed_stage"], job["failed_track"] = name, track_id
-            job.update(
+                        changes.update(stages=job["stages"], failed_stage=name, failed_track=track_id)
+            store.update_job_if_status(
+                job["id"], {observed_status}, observed_at=job.get("updated_at"), **changes,
                 status="cancelled" if cancelled else "interrupted",
                 message="已取消；已完成片段保留" if cancelled else "前次程序已停止，可恢復",
                 finished_at=time.time(),
             )
-            store.save_job(job)
         elif job["status"] == "cancelling" and time.time() - job.get("cancel_requested_at", time.time()) > 10:
             if runner_owned(job, store.path):
                 try:
@@ -468,5 +502,6 @@ if __name__ == "__main__":
     def stop(_sig, _frame):
         raise KeyboardInterrupt
 
+    print(f"Worker {os.getpid()} opening project {sys.argv[1]}", flush=True)
     signal.signal(signal.SIGTERM, stop)
     run_job(Store(sys.argv[1]), sys.argv[2])

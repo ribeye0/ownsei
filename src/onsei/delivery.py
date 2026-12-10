@@ -18,7 +18,9 @@ from onsei.snapshots import cue_digest
 from onsei.util import atomic_json, slug
 
 FORMATS = {"vtt", "srt", "lrc", "ass", "txt", "jsonl"}
-LANGUAGES = {"ja", "zh", "bilingual"}
+LANGUAGES = {"ja", "zh", "translated", "bilingual"}
+LANGUAGE_TAGS = {"zh-Hant": "zh-tw", "zh-Hans": "zh-cn", "en": "en"}
+TARGET_FILES = {"zh-TW", "zh-Hans", "en"}
 DESTINATIONS = {"download", "source", "sub"}
 
 
@@ -29,8 +31,8 @@ def audio_stem(track):
 
 
 def output_name(track, language, kind, language_code, language_tag=False):
-    label = {"zh-Hant": "zh-tw", "zh-Hans": "zh-cn"}.get(language_code, "zh-tw")
-    if language not in ("zh-TW", "zh-Hans", "bilingual"):
+    label = LANGUAGE_TAGS[language_code]
+    if language not in TARGET_FILES and language != "bilingual":
         label = language
     tag = "." + label if language_tag and language != "audit" else ""
     return audio_stem(track) + tag + "." + kind
@@ -80,6 +82,7 @@ def prepare_delivery(
         or type(overwrite) is not bool
     ):
         raise ValueError("不支援的匯出選項")
+    languages = {"zh" if value == "translated" else value for value in languages}
     if len({s["track_id"] for s in selections}) != len(selections):
         raise ValueError("音軌不可重複")
     directory = store.path / "exports" / ".downloads"
@@ -112,7 +115,11 @@ def prepare_delivery(
                 cues = [Cue.model_validate(c) for c in snapshot["cues"]]
                 metadata = store.run_metadata(snapshot["result_id"])
                 original = cues
-                if chinese != "as-result" and set(formats) != {"jsonl"}:
+                source_language = metadata.get("target_language") or next((
+                    lang for cue in cues if (lang := cue.provenance.get("translation", {}).get("target_language"))
+                ), "zh-Hant")
+                language_code = source_language if source_language == "en" or chinese == "as-result" else chinese
+                if source_language != "en" and chinese != "as-result" and set(formats) != {"jsonl"}:
                     cues = [cue.model_copy() for cue in original]
                     convert = OpenCC("t2s" if chinese == "zh-Hans" else "s2t")
                     for cue in cues:
@@ -120,18 +127,18 @@ def prepare_delivery(
                             cue.zh_auto = convert.convert(cue.zh_auto)
                         if cue.zh_override is not None:
                             cue.zh_override = convert.convert(cue.zh_override)
-                no_chinese = selected.get("result_id") is None
-                zh_blocked = metadata.get("status") == "stale" or (
+                no_translation = selected.get("result_id") is None
+                translation_blocked = metadata.get("status") == "stale" or (
                     metadata.get("stage") == "review" and metadata.get("status") != "completed"
                 )
                 with TemporaryDirectory(prefix=".delivery-", dir=directory) as work:
                     try:
-                        if (zh_blocked or no_chinese) and set(languages) != {"ja"}:
+                        if (translation_blocked or no_translation) and set(languages) != {"ja"}:
                             _render(track, cues, Path(work), True, languages, formats, original)
                             entry["error"] = (
-                                "未選中文結果；只匯出有效日文"
-                                if no_chinese
-                                else "中文來源待更新或審校尚未完成；只匯出有效日文"
+                                "未選譯文；只匯出有效日文"
+                                if no_translation
+                                else "譯文待更新或審校尚未完成；只匯出有效日文"
                             )
                         else:
                             _render(
@@ -141,7 +148,7 @@ def prepare_delivery(
                                 set(languages) == {"ja"},
                                 languages,
                                 formats,
-                                original,
+                                original, target=language_code, audit_target=source_language,
                             )
                     except ValueError as error:
                         entry["error"] = str(error)
@@ -153,14 +160,6 @@ def prepare_delivery(
                         "status": metadata.get("status"),
                     }
                     verify_dependency(store, dependency)
-                    language_code = (
-                        chinese
-                        if chinese != "as-result"
-                        else (
-                            metadata.get("target_language")
-                            or cues[0].provenance.get("translation", {}).get("target_language", "zh-Hant")
-                        )
-                    )
                     candidates = []
                     marker = f"-{track.id[:8]}-{cues[0].version[:8]}-{cues[0].provenance.get('translation_version', 'legacy')[:8]}."
                     for path in sorted(Path(work).iterdir()):
@@ -168,13 +167,13 @@ def prepare_delivery(
                         language, kind = ("audit", "jsonl") if suffix == "jsonl" else suffix.split(".", 1)
                         requested = (
                             language == "audit"
-                            or {"zh-TW": "zh", "zh-Hans": "zh"}.get(language, language) in languages
+                            or ("zh" if language in TARGET_FILES else language) in languages
                         )
                         if requested and kind in formats:
                             name = output_name(track, language, kind, language_code, language_tag)
                             folder = (
-                                {"zh-Hant": "zh-tw", "zh-Hans": "zh-cn"}.get(language_code, "zh-tw")
-                                if language in ("zh-TW", "zh-Hans")
+                                LANGUAGE_TAGS[language_code]
+                                if language in TARGET_FILES
                                 else language
                             )
                             candidates.append((path, name, folder))
@@ -242,6 +241,8 @@ def prepare_delivery(
                     verify_dependency(store, output["dependency"])
                     publish_copy(root / output["storage"], target, overwrite)
                     entry["written"].append(str(target))
+                    output["written_to"] = str(target.parent)
+                    entry.setdefault("open_index", output["index"])
                 except FileExistsError:
                     entry["write_errors"].append({"path": str(target), "error": "已有同名檔案，保留原檔"})
                 except (ValueError, OSError) as error:

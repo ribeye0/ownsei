@@ -43,3 +43,19 @@ export function followScrollTop(
     scrollTop + rowTop - Math.max(0, (height - rowHeight) / 2),
   );
 }
+
+export function cueBoundaries(cues: readonly PlaybackCue[]): number[] {
+  return [...new Set(cues.flatMap(cue => [cue.start_ms, cue.end_ms]))].sort((a, b) => a - b);
+}
+
+// A boundary belongs to the next interval, matching start <= time < end.
+export function cueInterval(boundaries: readonly number[], seconds: number): number {
+  const ms = seconds * 1000;
+  let lo = 0, hi = boundaries.length;
+  while (lo < hi) {
+    const middle = Math.floor((lo + hi) / 2);
+    if (boundaries[middle] <= ms) lo = middle + 1;
+    else hi = middle;
+  }
+  return lo;
+}

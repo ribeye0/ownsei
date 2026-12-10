@@ -1,0 +1,5 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ownsei</title>
+<style>:root{color-scheme:light dark;font:16px system-ui}body{height:90vh;display:grid;place-content:center}main{max-width:72ch;padding:2rem}p{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<main><h1>Ownsei</h1><p id="status" role="status"></p></main>
+<script>const l=navigator.language;document.querySelector("p").textContent=l.startsWith("zh")?(/Hans|CN|SG/i.test(l)?"正在启动…":"正在啟動…"):"Starting…";</script></html>

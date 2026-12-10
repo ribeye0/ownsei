@@ -34,3 +34,15 @@ test('language switches preserve each custom style and use the other language fa
     assert.equal(switchTarget(second,'zh-Hans',defaults).translation_style,'简体自订');
     assert.deepEqual(old,{target_language:'zh-Hant',translation_style:'繁體自訂'});
 });
+
+test("English styles and glossary entries survive target and editor switches independently", () => {
+  const defaults = {"zh-Hant":"預設","zh-Hans":"默认",en:"Spoken English"};
+  const previous = {target_language:"zh-Hant",translation_style:"繁體風格"};
+  const en = switchTarget(previous,"en",defaults);
+  assert.equal(en.translation_style,"Spoken English");
+  const zh = switchTarget({...en, translation_style:"Keep honorifics"},"zh-Hant",defaults);
+  assert.equal(zh.translation_style,"繁體風格");
+  assert.equal(switchTarget(zh,"en",defaults).translation_style,"Keep honorifics");
+  assert.deepEqual(readEntries('{"レン":"Ren"}',true,"en"),[{ja:"レン",en:"Ren",enabled:true}]);
+  assert.throws(()=>readEntries('[{"ja":"レン","zh":"蓮"}]',true,"en"));
+});

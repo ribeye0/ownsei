@@ -1,7 +1,8 @@
 import {t as ui} from "./i18n";
 import type { Cue } from "./types";
-export function CueEditor({ cue, draft, busy, readOnly, changed, onChange, onSave, onClose, onReset }: {
+export function CueEditor({ cue, draft, targetLanguage, busy, readOnly, changed, onChange, onSave, onClose, onReset }: {
     cue: Cue;
+    targetLanguage: string;
     draft: Cue;
     busy: boolean;
     readOnly: boolean;
@@ -17,7 +18,7 @@ export function CueEditor({ cue, draft, busy, readOnly, changed, onChange, onSav
       <details><summary>{ui("查看 ASR 原始紀錄")}</summary><p lang="ja">{cue.ja_raw}</p></details>
       {cue.provenance.alignment_diagnostic && <details><summary>{ui("時間對齊診斷")}</summary><pre>{JSON.stringify(cue.provenance.alignment_diagnostic, null, 2)}</pre></details>}
     </div>
-    <label>{ui("中文台詞")}<textarea readOnly={readOnly} aria-label={ui("中文台詞")} value={draft.zh || ""} onChange={e => onChange({ ...draft, zh: e.target.value })}/></label>
+    <label>{ui("翻譯台詞")}<textarea lang={targetLanguage} readOnly={readOnly} aria-label={ui("翻譯台詞")} value={draft.translated_text || ""} onChange={e => onChange({ ...draft, translated_text: e.target.value })}/></label>
     <div className="edit-actions">
       <label>{ui("開始（秒）")}<input readOnly={readOnly} type="number" step=".01" min="0" value={draft.start_ms / 1000} onChange={e => onChange({ ...draft, start_ms: Math.round(Number(e.target.value) * 1000) })}/></label>
       <label>{ui("結束（秒）")}<input readOnly={readOnly} type="number" step=".01" min="0" value={draft.end_ms / 1000} onChange={e => onChange({ ...draft, end_ms: Math.round(Number(e.target.value) * 1000) })}/></label>

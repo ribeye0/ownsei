@@ -1,10 +1,10 @@
 import { type ExecutionOptions } from "./ExecutionSettings";
 import { type AsrFilterOptions } from "./AsrFilterSettings";
-import { t as ui } from "./i18n";
-import { directOptions, optionsForTarget, speechTranslation, type TranslationOptions } from "./TranslationSettings";
+import { t as ui, localeTag, countLabel, uiMessage } from "./i18n";
+import { defaultTranslation, translationDefaults, directOptions, optionsForTarget, speechTranslation, type TranslationOptions } from "./TranslationSettings";
 import { ProcessingSettings } from "./ProcessingSettings";
 import { missingProcessingModels } from "./processingOptions";
-import type { ManagedModel } from "./ModelManager";
+import type { ManagedModel } from "./useModelCatalog";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import type { Track, TranscriptVersion } from "./types";
@@ -165,7 +165,7 @@ export function BatchDialog({
         >
           <option value="run">{ui("轉錄＋翻譯（建立新結果）")}</option>
           <option value="transcribe">{ui("只轉錄（建立新逐字稿）")}</option>
-          {catalog.some(m => m.id === speechTranslation && m.audio_only_available) &&
+          {prefs.target_language !== "en" && catalog.some(m => m.id === speechTranslation && m.audio_only_available) &&
             <option value="speech_translate">{ui("S2TT 語音直譯（免轉錄）")}</option>}
           <option value="translate">{ui("只翻譯（使用既有轉錄）")}</option>
         </select>
@@ -249,7 +249,14 @@ export function BatchDialog({
       >
         <TranslationPreferencesFields
           value={prefs}
-          onChange={setPrefs}
+          onChange={next => {
+            setPrefs(next);
+            if (!catalog.find(m => m.id === mt)?.target_languages?.includes(next.target_language)) {
+              setMt(defaultTranslation);
+              setNative(translationDefaults(defaultTranslation));
+              if (mode === "speech_translate") setMode("run");
+            }
+          }}
           defaultStyles={defaultStyles}
           disabled={busy}
           compact
@@ -263,12 +270,12 @@ export function BatchDialog({
       {needed.length > 0 && (
         <p className="error">
           {ui("請先到模型管理下載：")}
-          {needed.map((m) => m.name).join("、")}
+          {new Intl.ListFormat(localeTag(), {style:"short"}).format(needed.map((m) => ui(m.name)))}
         </p>
       )}
       {error && (
         <p className="error" role="alert">
-          {error}
+          {uiMessage(error)}
         </p>
       )}
       <button
@@ -287,7 +294,7 @@ export function BatchDialog({
           ? ui("提交中…")
           : loading
             ? ui("讀取來源…")
-            : ui("開始處理 ") + selected.length + ui(" 條音軌")}
+            : ui("開始處理 ") + countLabel(selected.length, "tracks")}
       </button>
     </Modal>
   );

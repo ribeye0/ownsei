@@ -85,7 +85,10 @@ def normalize_execution(value=None):
         pattern = r"auto|CPU|Vulkan[0-9]+" if key == "asr_device" else r"auto|CPU|(?:Vulkan|CUDA)[0-9]+"
         if not isinstance(v, str) or not re.fullmatch(pattern, v):
             raise ValueError(f"{key} 裝置格式無效；Haas 支援 Vulkan／CPU，翻譯另支援 CUDA")
-    if result["vad_engine"] not in ("firered", "silero", "none"):
+    # Jobs and interface preferences saved before Silero was retired.
+    if result["vad_engine"] == "silero":
+        result["vad_engine"] = "firered"
+    if result["vad_engine"] not in ("firered", "none"):
         raise ValueError("不支援的 VAD 引擎")
     return result
 

@@ -170,7 +170,7 @@ def test_same_named_tracks_in_zip_and_local_collision_do_not_rename_or_clobber(s
 def test_file_endpoint_uses_exact_utf8_attachment_name_and_validates_source(store, tmp_path, monkeypatch):
     import onsei.api as api
 
-    monkeypatch.setattr(api, "project", lambda _: store)
+    monkeypatch.setattr("onsei.project_registry.project", lambda _: store)
     client = TestClient(api.app, base_url="http://127.0.0.1")
     selected = selection(store)
     response = client.post("/api/projects/p/deliveries", json={"selections": [selected]})
@@ -232,7 +232,7 @@ def test_legacy_download_also_uses_original_audio_name(store, monkeypatch):
     import onsei.api as api
     from onsei.export import export_track
 
-    monkeypatch.setattr(api, "project", lambda _: store)
+    monkeypatch.setattr("onsei.project_registry.project", lambda _: store)
     client = TestClient(api.app, base_url="http://127.0.0.1")
     paths = export_track(store, "track", store.path / "exports")
     path = next(p for p in paths if p.name.endswith(".bilingual.vtt"))
@@ -303,8 +303,8 @@ def test_vtt_only_skips_other_renderers_and_audit(store, monkeypatch):
     render = export._render
     seen = []
 
-    def inspect(track, cues, directory, *args):
-        render(track, cues, directory, *args)
+    def inspect(track, cues, directory, *args, **kwargs):
+        render(track, cues, directory, *args, **kwargs)
         seen.extend(p.name for p in directory.iterdir())
 
     monkeypatch.setattr("onsei.delivery._render", inspect)

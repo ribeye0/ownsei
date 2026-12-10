@@ -51,11 +51,13 @@ def translation_options(settings=None, model=NATIVE_LONG):
         or type(result["history"]) is not bool
     ):
         raise ValueError("Invalid translation settings")
+    if (settings or {}).get("target_language") == "en":
+        result["names"] = False
     return result
 
 
-def previous_translations(cues, targets, accepted, *, limit=None):
-    """Contiguous accepted Chinese immediately before targets; never future or failed rows."""
+def previous_translations(cues, targets, accepted, *, limit=None, target="zh"):
+    """Contiguous accepted translations immediately before targets; never future or failed rows."""
     result, size = [], 0
     first = min(c.ordinal for c in targets)
     by_ordinal = {c.ordinal: c for c in cues}
@@ -67,7 +69,7 @@ def previous_translations(cues, targets, accepted, *, limit=None):
         size += len(cue.ja) + len(text)
         if size > (DOCUMENT_CONFIG["history_chars"] if limit is None else limit):
             break
-        result.append({"id": str(cue.ordinal + 1), "ja": cue.ja, "zh": text})
+        result.append({"id": str(cue.ordinal + 1), "ja": cue.ja, target: text})
     return list(reversed(result))
 
 

@@ -21,7 +21,7 @@ def result_path(run):
 
 
 def migrate(state_path=None):
-    from onsei.api import registry
+    from onsei.project_registry import registry
 
     state_path = Path(state_path or ROOT / "data/state.json")
     data = json.loads(state_path.read_text())

@@ -37,3 +37,13 @@ SIMPLIFIED_STYLE_INSTRUCTION = (
     "忠于原意和人物关系，直接对话保留角色口吻，不改写成第三人称旁白。"
     "字幕句尾不加句号或逗号，保留问号、感叹号和必要的省略号。"
 )
+
+
+ENGLISH_STYLE_INSTRUCTION = (
+    "Translate Japanese dialogue into natural spoken English for anime and audio-drama subtitles. "
+    "Keep the speaker addressing the listener. Use context to resolve omitted subjects and shifts "
+    "of speaker. Match the original intimacy, emotion, and degree of explicitness. Use contractions "
+    "and pauses where they sound natural. Keep names consistent and meaningful honorifics such as "
+    "-chan or -kun when spoken. Follow the user's terms and notes. Omit ordinary final periods and "
+    "commas. Keep questions, exclamations, ellipses, and periods that belong to abbreviations."
+)

@@ -90,7 +90,7 @@ def test_api_conflict_and_wrong_result_keep_stored_text(result, tmp_path, monkey
     import onsei.api as api
 
     store, track, _ = result
-    monkeypatch.setattr(api, "REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
     client = TestClient(api.app, base_url="http://127.0.0.1")
     p = client.post("/api/projects", json={"title": "fixture", "path": str(store.path)}).json()["id"]
     url = f"/api/projects/{p}/cues/c"
@@ -111,7 +111,7 @@ def test_compact_view_and_diagnostics_match_the_displayed_revision(result, monke
     import onsei.api as api
 
     store, track, _ = result
-    monkeypatch.setattr(api, "project", lambda _: store)
+    monkeypatch.setattr("onsei.project_registry.project", lambda _: store)
     client = TestClient(api.app, base_url="http://127.0.0.1")
     url = f"/api/projects/p/tracks/{track.id}/view"
     full = client.get(url).json()
@@ -148,7 +148,7 @@ def test_api_source_replacement_returns_conflict(result, tmp_path, monkeypatch):
     import onsei.api as api
 
     store, track, source = result
-    monkeypatch.setattr(api, "REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
     client = TestClient(api.app, base_url="http://127.0.0.1")
     p = client.post("/api/projects", json={"title": "fixture", "path": str(store.path)}).json()["id"]
     wav(source, seconds=2)
@@ -162,7 +162,7 @@ def test_old_active_job_is_present_in_details_and_poll(result, tmp_path, monkeyp
     from onsei.processes import process_identity
 
     store, _, _ = result
-    monkeypatch.setattr(api, "REGISTRY", tmp_path / "index.db")
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "index.db")
     old = store.new_job("transcribe", {})
     old.update(status="running", pid=os.getpid(), process_identity=process_identity(os.getpid()))
     store.save_job(old)
@@ -224,8 +224,8 @@ def test_export_rejects_edit_during_render(result, monkeypatch):
     store, track, _ = result
     render = exports._render
 
-    def edit_during_render(*args):
-        render(*args)
+    def edit_during_render(*args, **kwargs):
+        render(*args, **kwargs)
         store.edit("c", {"zh_override": "更新"}, store.cue("c").revision)
 
     monkeypatch.setattr(exports, "_render", edit_during_render)

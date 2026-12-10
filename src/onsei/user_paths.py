@@ -22,6 +22,24 @@ def data_dir() -> Path:
     return _base("LOCALAPPDATA", "AppData/Local", "XDG_DATA_HOME", ".local/share")
 
 
+def workspace_dir(root: Path) -> Path:
+    override = os.environ.get("OWNSEI_WORKSPACE")
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            raise ValueError("OWNSEI_WORKSPACE must be an absolute path")
+        return path.resolve()
+    return root / "workspace"
+
+
+def workspace_lock(root: Path):
+    from filelock import FileLock
+
+    workspace = workspace_dir(root)
+    workspace.mkdir(parents=True, exist_ok=True)
+    return FileLock(workspace / ".server.lock", timeout=0)
+
+
 def library_setting() -> Path:
     return (data_dir() if sys.platform == "win32" else config_dir()) / "storage.json"
 

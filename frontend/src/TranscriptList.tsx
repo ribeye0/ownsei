@@ -7,6 +7,7 @@ import { statusLabels, reviewLabels } from "./labels";
 type TranscriptListProps = {
   cues: Cue[];
   total: number;
+  targetLanguage: string;
   hasTrack: boolean;
   active: string;
   now: number;
@@ -23,6 +24,7 @@ type TranscriptListProps = {
 export function TranscriptList({
   cues,
   total,
+  targetLanguage,
   hasTrack,
   active,
   now,
@@ -82,8 +84,8 @@ export function TranscriptList({
                 <small className="edited">{ui("已校對日文")}</small>
               )}
             </div>
-            <div className="zh" onClick={onEdit && (() => onEdit(c))}>
-              {c.zh || <span className="muted">{ui("等待翻譯")}</span>}
+            <div className="zh" lang={targetLanguage} onClick={onEdit && (() => onEdit(c))}>
+              {c.translated_text || <span className="muted">{ui("等待翻譯")}</span>}
             </div>
             <div className="cue-status">
               <span className={"badge " + c.translation_status}>

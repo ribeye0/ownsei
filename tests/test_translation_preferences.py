@@ -36,8 +36,8 @@ def client(tmp_path, monkeypatch):
     import onsei.api as api
 
     monkeypatch.setattr(api, "ROOT", tmp_path)
-    monkeypatch.setattr(api, "REGISTRY", tmp_path / "workspace/index.db")
-    monkeypatch.setattr(api, "start_job", lambda *_: None)
+    monkeypatch.setattr("onsei.project_registry.REGISTRY", tmp_path / "workspace/index.db")
+    monkeypatch.setattr("onsei.api_jobs.start_job", lambda *_: None)
     return TestClient(api.app, base_url="http://127.0.0.1")
 
 
@@ -281,7 +281,7 @@ def test_global_api_and_per_project_styles_and_job_freezing(client, store):
         client.get(f"/api/projects/{new}").json()["settings"]["translation_style"]
         == DEFAULT_STYLES["zh-Hans"]
     )
-    assert client.post("/api/projects", json={"title": "Bad", "target_language": "en"}).status_code == 422
+    assert client.post("/api/projects", json={"title": "Bad", "target_language": "fr"}).status_code == 422
 
 
 def test_pipeline_uses_pinned_style_and_terms_and_preserves_old_results(store, monkeypatch):
@@ -340,7 +340,7 @@ def test_direct_job_overrides_do_not_use_saved_language_style(store):
     assert job["options"]["translation_settings"]["translation_style"] == "本次专用"
     assert store.settings()["translation_styles"]["zh-Hans"] == "已存简体"
     with pytest.raises(ValueError):
-        translation_preferences({"target_language": "en", "translation_style": "text", "global_glossary": []})
+        translation_preferences({"target_language": "fr", "translation_style": "text", "global_glossary": []})
 
 
 def test_masked_or_overridden_long_term_does_not_activate_short_substring():

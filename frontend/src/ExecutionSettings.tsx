@@ -23,7 +23,7 @@ export function useExecution() {
       return {
         asr_device: stored.asr_device ?? defaults.asr_device,
         llm_device: stored.llm_device ?? defaults.llm_device,
-        vad_engine: stored.vad_engine ?? defaults.vad_engine,
+        vad_engine: stored.vad_engine === "none" ? "none" : defaults.vad_engine,
       };
     } catch {
       return defaults;

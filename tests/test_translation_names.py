@@ -442,33 +442,7 @@ def test_relatives_fragments_and_possessive_phrases_do_not_become_people():
     assert [(r["ja"], r["zh"]) for r in parsed] == [("コウ", "光"), ("君子", "君子"), ("レン", "蓮")]
 
 
-def test_long_scanner_reads_contiguous_context_and_cache_skips_inference(tmp_path):
-    from onsei.models import DEFAULT_NAMES
-
-    store = Store.create(tmp_path / "p", "long")
-    lines = ["レン、こっちだよ"] + ["今日は図書館で本を読みます"] * 200
-    add_track(store, text=lines)
-
-    class LongEngine(Engine):
-        model = DEFAULT_NAMES
-
-        def complete_json(self, prompt, grammar, **kw):
-            data = json.loads(prompt.rsplit("\n", 1)[1])
-            assert len(data["source"]) == len(lines)
-            assert data["source"]["200"] == lines[199]
-            self.counts["calls"] += 1
-            return json.dumps({"names": [row("レン", "蓮")]})
-
-    engine = LongEngine()
-    result = build_name_memory(store, "t", store.cues("t"), {}, engine, engine.model, lambda _: None)
-    assert result[0]["zh"] == "蓮" and engine.counts["calls"] == 1
-    assert build_name_memory(store, "t", store.cues("t"), {}, engine, engine.model, lambda _: None) == result
-    assert engine.counts["calls"] == 1
-
-
-def test_pipeline_switches_light_scanner_out_before_translator_and_reuses_cache(tmp_path, monkeypatch):
-    from onsei.models import DEFAULT_NAMES
-
+def test_pipeline_reuses_translation_model_for_names(tmp_path, monkeypatch):
     store = Store.create(tmp_path / "p", "switch")
     add_track(store)
     events, active = [], []
@@ -488,11 +462,8 @@ def test_pipeline_switches_light_scanner_out_before_translator_and_reuses_cache(
             events.append(("unload", active.pop()))
 
     monkeypatch.setattr("onsei.translation_pipeline.Llama", SwitchingEngine)
-    monkeypatch.setattr("onsei.modelmanager.installed", lambda name: name == DEFAULT_NAMES)
     process_translation(store, "t", Engine.model, lambda _: None)
     assert events == [
-        ("load", DEFAULT_NAMES),
-        ("unload", DEFAULT_NAMES),
         ("load", Engine.model),
         ("unload", Engine.model),
     ]

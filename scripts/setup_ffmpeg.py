@@ -8,8 +8,8 @@ from tempfile import TemporaryDirectory
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-URL = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-22-12-36/ffmpeg-N-129219-g359c825152-win64-lgpl-shared.zip"
-SHA256 = "a260df509347a4012ad2a19afd697f2e8902015a4f029beb4f7c046e00cbbf38"
+URL = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-09-12-43/ffmpeg-n8.1.4-6-gb017be31ff-win64-lgpl-shared-8.1.zip"
+SHA256 = "e049b54216721009e113c226bbe8f9f851fc3110d999cfe35f9dcb8099bcf15b"
 TOOLS = ("ffmpeg.exe", "ffprobe.exe")
 
 

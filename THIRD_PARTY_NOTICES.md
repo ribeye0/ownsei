@@ -4,7 +4,6 @@
 
 | 選項 | 模型來源 | 模型卡標示 |
 |---|---|---|
-| `qwen3.5-4b-names` | [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) | apache-2.0 |
 | `haas-ja-v1.0` / `haas-ja-v1.0-f16` | [sakasegawa/Haas-ja-v1.0-GGUF](https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/tree/6b965d5007ba780585de51549d57a8c1c0d67c7e) · [上游 Haas](https://huggingface.co/third-intelligence/Haas-ja-v1.0) | 見模型卡與上游 Apache-2.0 |
 | `index-translate-9b` | [IndexTeam/Index-Translate-9B-GGUF](https://huggingface.co/IndexTeam/Index-Translate-9B-GGUF/tree/d01404384ba429b93f5f63d43573812d103b5bcd) | apache-2.0 |
 | `index-nativelong-9b` | [IndexTeam/Index-Nailong-9B-GGUF v1.1](https://huggingface.co/IndexTeam/Index-Nailong-9B-GGUF/tree/6a495efa273b70f41ac94ce649b1bdb2465dc520) | apache-2.0 |
@@ -13,7 +12,7 @@ S2TT 共用模式從 Nailong Q5_K_M 還原詞表，程式隨附同版分詞設�
 
 Index Translate ASMR 9B 的完整 GGUF 基於 Index Translate 9B revision `4e06279e62352dab96bbeb6fa0579bca5e822d75`；模型發布包附有 Apache-2.0 與來源 NOTICE。
 
-Haas 透過 [speech.cpp](https://github.com/nyosegawa/speech.cpp/tree/v0.11.2) 執行 GGUF。引擎發布版本與檔案校驗值見 `scripts/release_assets.py`，權重不隨原始碼分發。FireRedVAD 使用官方離線 ncnn 模型與[上游文件連結的轉換檔](https://github.com/lhwcv/FireRedVAD-NCNN-streaming/tree/8e9d2694e7e55abeda4bfdb14f31e56dc0d4c95e/convert/out)。發布包包含 [ncnn](https://github.com/Tencent/ncnn) 與 [kaldi-native-fbank](https://github.com/csukuangfj/kaldi-native-fbank) 的原生模組及其授權。另一個選項為 [Silero VAD GGUF](https://huggingface.co/sakasegawa/silero-vad-GGUF)，來源與固定版本見模型登錄表。
+Haas 透過 [speech.cpp](https://github.com/nyosegawa/speech.cpp/tree/v0.11.2) 執行 GGUF。引擎發布版本與檔案校驗值見 `scripts/release_assets.py`，權重不隨原始碼分發。FireRedVAD 使用官方離線 ncnn 模型與[上游文件連結的轉換檔](https://github.com/lhwcv/FireRedVAD-NCNN-streaming/tree/8e9d2694e7e55abeda4bfdb14f31e56dc0d4c95e/convert/out)。發布包包含 [ncnn](https://github.com/Tencent/ncnn) 與 [kaldi-native-fbank](https://github.com/csukuangfj/kaldi-native-fbank) 的原生模組及其授權。
 
 Catppuccin 配色來源採 MIT 授權，Copyright © 2021 Catppuccin；完整文字見 [Catppuccin-LICENSE](third_party/Catppuccin-LICENSE)，[上游授權](https://github.com/catppuccin/catppuccin/blob/main/LICENSE)。
 

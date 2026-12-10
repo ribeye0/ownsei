@@ -8,7 +8,7 @@ import uuid
 
 from onsei.domain import Cue
 from onsei.util import digest
-from onsei.translation_records import compact_snapshot, intern_batch, store_payload, translation_values
+from onsei.translation_records import apply_translation_result, compact_snapshot, intern_batch, store_payload, translation_values
 from onsei.preferences import translation_preferences
 from onsei.terminology import project_terms
 
@@ -99,21 +99,10 @@ class TranslationRuns:
         ]
         if not cues:
             raise ValueError("No Japanese transcript")
-        values = translation_values(db, result_id, diagnostics=diagnostics) if result_id else {}
-        for cue in cues:
-            if result_id:
-                value = values.get(cue.id, {})
-                cue.zh_auto, cue.zh_override = value.get("zh_auto"), value.get("zh_override")
-                cue.translation_status = value.get("translation_status", "pending")
-                cue.provenance["translation_version"] = result_id
-                if value.get("translation"):
-                    cue.provenance["translation"] = value["translation"]
-                if value.get("review"):
-                    cue.provenance["review"] = value["review"]
-                cue.provenance.pop("training", None)
-                if value.get("training"):
-                    cue.provenance["training"] = value["training"]
-                cue.review_flags += value.get("translation_flags", [])
+        if result_id:
+            values = translation_values(db, result_id, diagnostics=diagnostics)
+            for cue in cues:
+                apply_translation_result(cue, result_id, values.get(cue.id, {}))
         snapshot = {
             "track": track,
             "version": version,
@@ -137,7 +126,9 @@ class TranslationRuns:
             )
         except (ValueError, TypeError):
             return False
-        return current["source_key"] == snapshot["source_key"] and (
+        # The task may override the project target (including during a batch).
+        current["settings"]["target_language"] = snapshot["settings"].get("target_language", "zh-Hant")
+        return source_key(current) == snapshot["source_key"] and (
             not include_translation or current["translation_key"] == snapshot["translation_key"]
         )
 
@@ -165,10 +156,21 @@ class TranslationRuns:
                 ):
                     raise ValueError("Checkpoint input does not match this task")
                 return identity
+            parent = snapshot["result_id"]
+            parent_language = self.run_metadata(parent, db).get("target_language") if parent else None
+            if parent_language is None:
+                parent_language = next((
+                    language for row in snapshot["cues"]
+                    if (language := row["provenance"].get("translation", {}).get("target_language"))
+                ), "zh-Hant")
+            # Both Chinese scripts share their glossary and existing human corrections.
+            # A Japanese-to-English draft must start with clean translation fields.
+            target = translation_preferences(snapshot["settings"])["target_language"]
+            same_language = (parent_language == "en") == (target == "en")
             metadata = {
                 "stage": stage,
                 "status": "pending",
-                "parent_result_id": snapshot["result_id"],
+                "parent_result_id": parent if same_language else None,
                 "source_key": snapshot["source_key"],
                 "source_snapshot": compact_snapshot(snapshot),
                 "coverage": [],
@@ -189,7 +191,10 @@ class TranslationRuns:
             )
             for raw in snapshot["cues"]:
                 cue = Cue.model_validate(raw)
-                if stage == "draft" and not selected:
+                if not same_language:
+                    cue.zh_override = None
+                    cue.provenance.pop("training", None)
+                if not same_language or (stage == "draft" and not selected):
                     cue.zh_auto = None
                     cue.translation_status = "manual" if cue.zh_override is not None else "pending"
                     cue.provenance.pop("translation", None)
