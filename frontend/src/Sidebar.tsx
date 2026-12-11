@@ -35,7 +35,7 @@ export function Sidebar({
       <div className="brand">
         <img
           className="brandmark"
-          src={theme === "mocha" ? "/ownsei-logo-dark.webp" : "/ownsei-logo.webp"}
+          src={theme === "mocha" ? "/ownsei-mark-dark.svg" : "/ownsei-logo.webp"}
           alt=""
         />
         <div className="brand-name">

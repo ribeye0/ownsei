@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="frontend/public/ownsei-logo-dark.webp" alt="Ownsei 淺藍色標誌" width="96">
+  <img src="frontend/public/ownsei-mark-dark.svg" alt="Ownsei 標誌" width="96">
 </p>
 
 <h1 align="center">Ownsei</h1>
@@ -9,14 +9,14 @@ Ownsei 使用 Haas JA 將日語音聲轉錄成帶時間戳的逐字稿，再由 
 
 v0.3.0 採用 Tauri 2 桌面介面。音檔或作品目錄可直接拖入專案，任務執行中關閉視窗時可選擇繼續處理，再開啟 Ownsei 即可回到同一個任務。介面與字幕語言可分開選擇。繁體中文、簡體中文與英文字幕各有可編輯的翻譯風格，日英術語表獨立保存。
 
-**[下載 Windows 安裝檔](https://github.com/ribeye0/ownsei/releases/download/v0.3.0/Ownsei-0.3.0-windows-x64-vulkan-setup.exe)** · **[下載 Linux AppImage](https://github.com/ribeye0/ownsei/releases/download/v0.3.0/Ownsei-0.3.0-linux-x64-vulkan.AppImage)** · [版本紀錄](https://github.com/ribeye0/ownsei/releases) · [English quick start](#english-quick-start)
+**[下載 Windows 安裝檔](https://github.com/ribeye0/ownsei/releases/download/v0.3.1/Ownsei-0.3.1-windows-x64-vulkan-setup.exe)** · **[下載 Linux AppImage](https://github.com/ribeye0/ownsei/releases/download/v0.3.1/Ownsei-0.3.1-linux-x64-vulkan.AppImage)** · [版本紀錄](https://github.com/ribeye0/ownsei/releases) · [English quick start](#english-quick-start)
 
 ## 使用說明
 
 | 平台 | 桌面版發布檔 | 啟動方式 |
 | --- | --- | --- |
-| Windows 10／11 x64 | `Ownsei-0.3.0-windows-x64-vulkan-setup.exe` | 執行安裝檔，從開始功能表開啟 Ownsei |
-| Linux x86-64（glibc 2.38 以上） | `Ownsei-0.3.0-linux-x64-vulkan.AppImage` | 放在可寫入的目錄，賦予執行權限後開啟 |
+| Windows 10／11 x64 | `Ownsei-0.3.1-windows-x64-vulkan-setup.exe` | 執行安裝檔，從開始功能表開啟 Ownsei |
+| Linux x86-64（glibc 2.39 以上） | `Ownsei-0.3.1-linux-x64-vulkan.AppImage` | 放在可寫入的目錄，賦予執行權限後開啟 |
 
 桌面包已內建 Python 與 Vulkan 推理引擎。首次下載基本模型建議預留 12–15 GiB。Linux 請先安裝 FFmpeg，確認系統能執行 `ffmpeg` 與 `ffprobe`。
 

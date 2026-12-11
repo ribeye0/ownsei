@@ -9,7 +9,7 @@ export function usePreferences() {
     document.title = "Ownsei · " + (language === "en" ? "Japanese audio subtitles" : language === "zh-Hans" ? "音声字幕工具" : "音聲字幕工具");
     document.documentElement.dataset.theme=theme;
     const favicon=document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if(favicon)favicon.href=theme==="mocha"?"/ownsei-logo-dark.webp":"/ownsei-logo.webp";
+    if(favicon)favicon.href=theme==="mocha"?"/ownsei-mark-dark.svg":"/ownsei-logo.webp";
   },[language,theme]);
   useEffect(()=>{
     const update=()=>{updateLanguage(locale());updatePreference(localePreference());};
